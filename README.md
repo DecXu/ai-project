@@ -28,20 +28,12 @@
 ai-learning/
 ├── .venv/             # Python 虚拟环境（不上传 GitHub）
 ├── main.py            # Python 入门程序
+├── text_statistics.py # Python 最简单NLP
+├── chat.py            # Python 调用大模型尝试
 ├── .gitignore         # Git 忽略规则
 └── README.md          # 项目说明文档
 ```
 
-## 学习进度
-
-### Day 1：开发环境搭建
-
-- [x] 安装 Python 3.11
-- [x] 安装 Cursor
-- [x] 创建 Python 虚拟环境
-- [x] 编写并运行第一个 Python 程序
-- [x] 创建项目 README
-
 ## 后续计划
 
-持续更新学习内容、代码练习和 AI 应用项目。
+持续更新代码练习和 AI 应用项目。
