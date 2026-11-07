@@ -8,4 +8,4 @@ texts = [
 
 words = " ".join(texts).lower().split()
 
-print(Counter[str](words))
+print(Counter(words))
