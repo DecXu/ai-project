@@ -27,11 +27,67 @@
 ```text
 ai-learning/
 ├── .venv/             # Python 虚拟环境（不上传 GitHub）
-├── main.py            # Python 入门程序
+├── app/               # 多模型聊天应用包
+│   ├── config.py      # 配置：多模型、日志、对话参数
+│   ├── llm_client.py  # LLM 调用封装：异常处理、日志、token 用量统计
+│   ├── session.py     # 会话管理：多轮上下文、切换模型、清空会话
+│   └── main.py        # 程序入口（命令行交互）
+├── tests/             # 单元测试目录
+│   └── test_session.py# 单元测试（不发起真实网络请求）
+├── chat.py            # 早期单文件调用示例
+├── mutil_chat.py      # 早期多轮对话示例
 ├── text_statistics.py # Python 最简单NLP
-├── chat.py            # Python 调用大模型尝试
+├── logs/              # 运行日志（不上传 GitHub）
 ├── .gitignore         # Git 忽略规则
 └── README.md          # 项目说明文档
+```
+
+## 多模型聊天程序
+
+### 配置
+
+在 `.env` 中配置（`.env` 不入库）：
+
+```text
+LLM_API_KEY=...
+LLM_BASE_URL=...
+
+# 多模型：别名:模型ID，逗号分隔
+LLM_MODELS=flash:qwen3.8-flash,strong:qwen-max
+LLM_DEFAULT_MODEL=flash
+
+LLM_TEMPERATURE=0.3
+LLM_MAX_ROUNDS=10        # 每个会话最多保留的对话轮数
+LOG_FILE=logs/chat.log
+LOG_LEVEL=INFO
+```
+
+### 运行
+
+在项目根目录执行（`app` 是包，用 `-m` 方式运行）：
+
+```bash
+python -m app.main
+```
+
+交互命令：
+
+| 命令 | 作用 |
+| --- | --- |
+| `/models` | 查看已配置的模型 |
+| `/model <别名>` | 切换当前会话使用的模型 |
+| `/user <名字>` | 切换用户（各自独立的多轮上下文） |
+| `/clear` | 清空当前会话历史 |
+| `/history` | 查看当前会话轮数 |
+| `/usage` | 查看各模型 token 用量 |
+| `/exit` | 退出 |
+
+### 测试
+
+```bash
+python -m unittest discover -s tests -t . -v
+# 或者
+python -m unittest tests.test_session -v
 ```
 
 ## 后续计划
