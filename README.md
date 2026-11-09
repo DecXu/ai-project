@@ -40,6 +40,7 @@ ai-learning/
 ├── prompt_new.py           # Prompt 对比：V1/V2/V3 三版提示词的效果差异
 ├── structured_output.py    # 结构化输出：Pydantic + JSON Schema + 结果校验
 ├── funtion_calling.py      # Function Calling 练习：工具声明与调用
+├── ai-sales-assistant/     # 子项目：销售线索分析 API 服务（FastAPI，详见其 README）
 ├── chat.py                 # 早期单文件调用示例
 ├── mutil_chat.py           # 早期多轮对话示例
 ├── text_statistics.py      # Python 最简单 NLP
@@ -183,6 +184,21 @@ python funtion_calling.py
 - Pydantic 在 LLM 场景承担四个角色：输出契约、运行时校验、schema 生成、序列化
 - 它只校验结构，不校验语义（例如不会验证 evidence 是否真出现在原文里）
 - 失败要能定位到层：截断 → 调大 max_tokens；字段不符 → 改 schema 或提示词；内容不可靠 → 加语义校验
+
+## 子项目：AI Sales Assistant
+
+`ai-sales-assistant/` 把结构化分析封装成可被其他系统调用的 HTTP API（FastAPI），
+支持请求参数切换模型、耗时与 token 观测、有限次数重试，以及空输出/非法 JSON/校验失败的分类处理。
+
+```bash
+cd ai-sales-assistant
+pip install -r requirements.txt
+cp .env.example .env      # 填入 LLM_API_KEY 与 LLM_BASE_URL
+uvicorn app.main:app --reload
+# 打开 http://127.0.0.1:8000/docs
+```
+
+详细接口、错误码与评测结果见 `ai-sales-assistant/README.md` 和 `ai-sales-assistant/reports/week2_eval.md`。
 
 ## 后续计划
 
