@@ -1,0 +1,14 @@
+[
+  {
+    "name": "企业智能知识库",
+    "industry": "制造业",
+    "scenario": "设备维修知识查询",
+    "description": "通过企业维修文档建立知识库"
+  },
+  {
+    "name": "AI 智能客服",
+    "industry": "物流",
+    "scenario": "客户咨询自动化",
+    "description": "辅助客服回答重复问题"
+  }
+]
