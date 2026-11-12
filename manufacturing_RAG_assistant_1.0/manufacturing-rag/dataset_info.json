@@ -1,0 +1,13 @@
+{
+  "dataset": "华东精密制造（模拟企业）设备维修知识库",
+  "total_documents": 30,
+  "categories": {
+    "设备操作手册": 8,
+    "设备维修手册": 8,
+    "故障代码说明": 5,
+    "设备保养 SOP": 0,
+    "常见问题 FAQ": 0
+  },
+  "simulation_only": true,
+  "created_date": "2026-11-12"
+}
