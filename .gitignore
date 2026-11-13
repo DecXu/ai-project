@@ -13,3 +13,6 @@ logs/
 
 # Cursor 本地配置（按需忽略）
 .cursor/
+
+# macOS 系统文件
+.DS_Store
