@@ -1,0 +1,12 @@
+{"id": "q1", "question": "VMC-01 数控立式加工中心开机前需要做哪些检查？", "top_k": 5, "expected_document_ids": ["OP-001_数控立式加工中心_VMC-01_操作手册"], "expected_keywords": ["电源", "气压", "润滑", "急停"]}
+{"id": "q2", "question": "VMC-01 加工中心出现主轴报警时应如何处理？", "top_k": 5, "expected_document_ids": ["MT-001_数控立式加工中心_VMC-01_维修手册", "FC-001_数控加工中心与驱动系统故障代码说明"], "expected_keywords": ["主轴", "报警", "故障代码"]}
+{"id": "q3", "question": "螺杆式空压机 AC-01 的日常保养项目有哪些？", "top_k": 5, "expected_document_ids": ["OP-003_螺杆式空压机_AC-01_操作手册", "SOP-M02_SOP-M02_设备班前_日常与周期点检"], "expected_keywords": ["油位", "滤芯", "排水", "压力"]}
+{"id": "q4", "question": "空压机排气温度过高可能是什么原因？", "top_k": 5, "expected_document_ids": ["FC-003_螺杆式空压机与供气系统故障代码说明", "MT-003_螺杆式空压机_AC-01_维修手册"], "expected_keywords": ["冷却", "油", "温度", "散热"]}
+{"id": "q5", "question": "六轴工业机器人 RB-01 作业前如何确认安全状态？", "top_k": 5, "expected_document_ids": ["OP-005_六轴工业机器人_RB-01_操作手册", "SOP-M01_SOP-M01_设备能源隔离与挂牌上锁_LOTO"], "expected_keywords": ["安全", "急停", "围栏", "示教器"]}
+{"id": "q6", "question": "设备维修前如何执行挂牌上锁（LOTO）？", "top_k": 5, "expected_document_ids": ["SOP-M01_SOP-M01_设备能源隔离与挂牌上锁_LOTO"], "expected_keywords": ["LOTO", "挂牌", "上锁", "验电", "能量隔离"]}
+{"id": "q7", "question": "光纤激光打标机 LM-01 的激光安全注意事项有哪些？", "top_k": 5, "expected_document_ids": ["OP-006_光纤激光打标机_LM-01_操作手册"], "expected_keywords": ["激光", "护目镜", "防护", "联锁"]}
+{"id": "q8", "question": "注塑机故障代码如何查询与复位？", "top_k": 5, "expected_document_ids": ["FC-002_注塑成型机故障代码说明", "MT-002_伺服注塑成型机_IMM-01_维修手册"], "expected_keywords": ["故障代码", "复位", "报警", "注塑机"]}
+{"id": "q9", "question": "设备班前点检包含哪些内容？", "top_k": 5, "expected_document_ids": ["SOP-M02_SOP-M02_设备班前_日常与周期点检"], "expected_keywords": ["班前", "点检", "记录", "异常"]}
+{"id": "q10", "question": "维修完成后试运行与验收需要确认什么？", "top_k": 5, "expected_document_ids": ["SOP-M04_SOP-M04_维修后试运行_验收与交接"], "expected_keywords": ["试运行", "验收", "交接", "记录"]}
+{"id": "q11", "question": "设备润滑和易耗件更换的周期如何确定？", "top_k": 5, "expected_document_ids": ["SOP-M03_SOP-M03_润滑_过滤与易耗件更换"], "expected_keywords": ["润滑", "周期", "易耗件", "更换"]}
+{"id": "q12", "question": "皮带输送线 CV-01 跑偏应该怎么调整？", "top_k": 5, "expected_document_ids": ["OP-004_皮带输送线_CV-01_操作手册", "MT-004_皮带输送线_CV-01_维修手册"], "expected_keywords": ["跑偏", "滚筒", "张紧", "调整"]}

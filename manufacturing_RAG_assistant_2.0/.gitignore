@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# 环境变量（含密钥，禁止提交）
+.env
+.env.local
+
+# 运行产物
+logs/
+data/chroma/*
+!data/chroma/.gitkeep
+data/processed/*
+!data/processed/.gitkeep
+data/raw/uploads/
+
+# 系统文件
+.DS_Store
