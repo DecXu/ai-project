@@ -21,6 +21,8 @@ from .schemas import (
     IndexResponse,
     QueryRequest,
     QueryResponse,
+    RetrieveRequest,
+    RetrieveResponse,
     UploadResponse,
     UploadedDocument,
 )
@@ -258,6 +260,19 @@ def create_app() -> FastAPI:
             use_rerank=payload.use_rerank,
         )
         return QueryResponse(**result.to_dict())
+
+    @app.post("/rag/retrieve", response_model=RetrieveResponse, tags=["rag"])
+    def retrieve_rag(
+        payload: RetrieveRequest,
+        rag_service: RagService = Depends(get_rag_service),
+    ) -> RetrieveResponse:
+        result = rag_service.retrieve(
+            query=payload.query,
+            top_k=payload.top_k,
+            use_rewrite=payload.use_rewrite,
+            use_rerank=payload.use_rerank,
+        )
+        return RetrieveResponse(**result.to_dict())
 
     return app
 

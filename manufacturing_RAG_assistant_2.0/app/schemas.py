@@ -98,6 +98,55 @@ class QueryResponse(BaseModel):
     rerank: dict = Field(default_factory=dict)
 
 
+class RetrieveRequest(BaseModel):
+    """仅检索请求：只做 召回 + 重排，不生成答案。"""
+
+    query: str = Field(min_length=1, max_length=2000)
+    top_k: int | None = Field(default=None, ge=1, le=20)
+    use_rewrite: bool | None = Field(
+        default=None, description="是否使用 Query Rewrite；默认跟随 ENABLE_QUERY_REWRITE"
+    )
+    use_rerank: bool | None = Field(
+        default=None, description="是否使用 qwen3-rerank；默认跟随 ENABLE_RERANK"
+    )
+
+    @field_validator("query")
+    @classmethod
+    def _strip_query(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("查询不能为空")
+        return value
+
+
+class RetrieveItem(BaseModel):
+    """一条完整证据片段（不截断）。"""
+
+    id: int
+    chunk_id: str = ""
+    doc_id: str
+    document_id: str = ""
+    source: str = ""
+    page: int | None = None
+    score: float
+    content: str
+    retrieval: str = "vector"
+    vector_score: float | None = None
+    bm25_score: float | None = None
+    rrf_score: float | None = None
+    rerank_score: float | None = None
+
+
+class RetrieveResponse(BaseModel):
+    results: list[RetrieveItem]
+    top_k: int
+    latency_ms: int
+    rewritten_query: str = ""
+    query_rewrite: dict = Field(default_factory=dict)
+    retrieval_mode: str = "vector"
+    rerank: dict = Field(default_factory=dict)
+
+
 class HealthResponse(BaseModel):
     status: str
     app: str

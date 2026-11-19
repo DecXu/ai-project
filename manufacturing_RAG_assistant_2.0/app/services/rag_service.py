@@ -237,6 +237,30 @@ class RagAnswer:
         }
 
 
+@dataclass
+class RagRetrieval:
+    """仅检索结果：完整证据片段，不含生成答案。"""
+
+    results: list[dict]
+    top_k: int
+    latency_ms: int
+    rewritten_query: str = ""
+    query_rewrite: dict = field(default_factory=dict)
+    retrieval_mode: str = "vector"
+    rerank: dict = field(default_factory=dict)
+
+    def to_dict(self) -> dict:
+        return {
+            "results": self.results,
+            "top_k": self.top_k,
+            "latency_ms": self.latency_ms,
+            "rewritten_query": self.rewritten_query,
+            "query_rewrite": self.query_rewrite,
+            "retrieval_mode": self.retrieval_mode,
+            "rerank": self.rerank,
+        }
+
+
 class RagService:
     """检索 Top-K 片段，拼接上下文后调用文本模型生成带来源的回答。"""
 
@@ -382,6 +406,85 @@ class RagService:
             retrieval_mode=retrieval_mode,
             rerank=rerank_info,
         )
+
+    def retrieve(
+        self,
+        query: str,
+        top_k: int | None = None,
+        use_rewrite: bool | None = None,
+        use_rerank: bool | None = None,
+    ) -> RagRetrieval:
+        """只做 Query Rewrite + 混合检索 + 重排，返回完整证据片段，不生成答案。"""
+        started = time.perf_counter()
+        effective_top_k = max(
+            1, min(int(top_k or self.settings.top_k), self.settings.max_top_k)
+        )
+        rewrite_on = (
+            self.settings.enable_query_rewrite if use_rewrite is None else use_rewrite
+        ) and self.query_rewriter is not None
+        rerank_on = (
+            self.settings.enable_rerank if use_rerank is None else use_rerank
+        ) and self.reranker is not None
+
+        rewrite = RewriteResult(original_query=query, rewritten_query=query, applied=False)
+        if rewrite_on:
+            rewrite = self.query_rewriter.rewrite(query)
+        search_query = rewrite.rewritten_query or query
+        keywords = rewrite.keywords
+
+        candidate_k = (
+            max(effective_top_k, self.settings.vector_candidate_k)
+            if rerank_on
+            else effective_top_k
+        )
+        chunks = self.retriever.retrieve(search_query, candidate_k, keywords=keywords)
+
+        rerank_info = {"applied": False, "error": ""}
+        if rerank_on and chunks:
+            rerank_info = self._apply_rerank(query, chunks, effective_top_k)
+        else:
+            chunks = chunks[:effective_top_k]
+
+        retrieval_mode = self._detect_mode(chunks)
+        results = [
+            self._build_result(index, chunk)
+            for index, chunk in enumerate(chunks, start=1)
+        ]
+        return RagRetrieval(
+            results=results,
+            top_k=effective_top_k,
+            latency_ms=int((time.perf_counter() - started) * 1000),
+            rewritten_query=search_query,
+            query_rewrite=rewrite.to_dict(),
+            retrieval_mode=retrieval_mode,
+            rerank=rerank_info,
+        )
+
+    @staticmethod
+    def _build_result(index: int, chunk: RetrievedChunk) -> dict:
+        metadata = chunk.metadata or {}
+        document_id = metadata.get("document_id", "")
+        if document_id:
+            doc_id = document_id.split("_")[0]
+        elif chunk.chunk_id:
+            doc_id = chunk.chunk_id.split("_")[0]
+        else:
+            doc_id = ""
+        return {
+            "id": index,
+            "chunk_id": chunk.chunk_id,
+            "doc_id": doc_id,
+            "document_id": document_id,
+            "source": metadata.get("source", ""),
+            "page": metadata.get("page"),
+            "score": chunk.score,
+            "content": chunk.content.strip(),
+            "retrieval": chunk.retrieval,
+            "vector_score": chunk.vector_score,
+            "bm25_score": chunk.bm25_score,
+            "rrf_score": chunk.rrf_score,
+            "rerank_score": chunk.rerank_score,
+        }
 
     def _apply_rerank(
         self,
