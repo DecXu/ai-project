@@ -9,7 +9,7 @@ from app.llm_client import ChatResult, LLMError, Usage
 from app.session import ChatSession, SessionManager
 
 
-def make_config(**overrides) -> "object":
+def make_config(**overrides) -> object:
     """用假的环境变量构造配置，不读取真实 .env，也不会联网。"""
     env = {
         "LLM_API_KEY": "test-key",
@@ -25,19 +25,25 @@ def make_config(**overrides) -> "object":
 class FakeClient:
     """记录收到的请求，按顺序返回预设回复或抛出预设异常。"""
 
-    def __init__(self, replies: list[str] | None = None, error: Exception | None = None):
+    def __init__(
+        self, replies: list[str] | None = None, error: Exception | None = None
+    ):
         self.replies = list(replies or [])
         self.error = error
         self.calls: list[tuple[ModelConfig, list[dict[str, str]]]] = []
         self.total = Usage()
 
-    def chat(self, model_config: ModelConfig, messages: list[dict[str, str]]) -> ChatResult:
+    def chat(
+        self, model_config: ModelConfig, messages: list[dict[str, str]]
+    ) -> ChatResult:
         # 存快照而非原列表：会话之后还会 append，留引用会让「当时发了什么」被改写
         self.calls.append((model_config, [dict(m) for m in messages]))
         if self.error is not None:
             raise self.error
         reply = self.replies.pop(0) if self.replies else f"回复{len(self.calls)}"
-        usage = Usage(prompt_tokens=10, completion_tokens=5, total_tokens=15, requests=1)
+        usage = Usage(
+            prompt_tokens=10, completion_tokens=5, total_tokens=15, requests=1
+        )
         self.total.merge(usage)
         return ChatResult(
             reply=reply,

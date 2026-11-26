@@ -25,13 +25,15 @@ class Usage:
     total_tokens: int = 0
     requests: int = 0
 
-    def add(self, prompt_tokens: int, completion_tokens: int, total_tokens: int) -> None:
+    def add(
+        self, prompt_tokens: int, completion_tokens: int, total_tokens: int
+    ) -> None:
         self.prompt_tokens += prompt_tokens
         self.completion_tokens += completion_tokens
         self.total_tokens += total_tokens
         self.requests += 1
 
-    def merge(self, other: "Usage") -> None:
+    def merge(self, other: Usage) -> None:
         self.prompt_tokens += other.prompt_tokens
         self.completion_tokens += other.completion_tokens
         self.total_tokens += other.total_tokens
@@ -76,7 +78,9 @@ class LLMClient:
             total.merge(usage)
         return total
 
-    def chat(self, model_config: ModelConfig, messages: list[dict[str, str]]) -> ChatResult:
+    def chat(
+        self, model_config: ModelConfig, messages: list[dict[str, str]]
+    ) -> ChatResult:
         logger.info(
             "请求模型 alias=%s model=%s messages=%d",
             model_config.alias,
@@ -90,7 +94,9 @@ class LLMClient:
                 temperature=model_config.temperature,
             )
         except Exception as exc:  # 网络、鉴权、限流、超时都收敛成一种可展示的错误
-            logger.exception("调用模型失败 alias=%s model=%s", model_config.alias, model_config.model)
+            logger.exception(
+                "调用模型失败 alias=%s model=%s", model_config.alias, model_config.model
+            )
             raise LLMError(f"调用模型「{model_config.alias}」失败：{exc}") from exc
 
         choices = getattr(response, "choices", None)

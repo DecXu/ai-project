@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import logging
 import os
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Mapping
 
 from dotenv import load_dotenv
 
@@ -113,25 +113,13 @@ def load_config(env: Mapping[str, str] | None = None) -> AppConfig:
 
     temperature = _env_float(env, "LLM_TEMPERATURE", DEFAULT_TEMPERATURE)
     raw_models = env.get("LLM_MODELS", "").strip()
-    legacy_model = env.get("LLM_MODEL", "").strip()
-    if raw_models:
-        models = _parse_models(raw_models, temperature)
-    elif legacy_model:
-        models = {
-            legacy_model: ModelConfig(
-                alias=legacy_model,
-                model=legacy_model,
-                temperature=temperature,
-                description=f"{legacy_model}（来自 LLM_MODEL）",
-            )
-        }
-    else:
-        raise ConfigError("请配置 LLM_MODELS（别名:模型ID）或 LLM_MODEL")
+    if not raw_models:
+        raise ConfigError("请配置 LLM_MODELS（格式：别名:模型ID,别名:模型ID）")
+    models = _parse_models(raw_models, temperature)
 
     default_model = env.get("LLM_DEFAULT_MODEL", "").strip()
     if not default_model:
-        # 未显式指定时，优先沿用旧写法 LLM_MODEL（若已并入列表），否则取列表第一个
-        default_model = legacy_model if legacy_model in models else next(iter(models))
+        default_model = next(iter(models))
     if default_model not in models:
         raise ConfigError(
             f"LLM_DEFAULT_MODEL「{default_model}」不在 LLM_MODELS 中，可用：{'、'.join(models)}"

@@ -123,7 +123,9 @@ def main() -> int:
             continue
 
         print(f"[{result.model_alias}] 助手：{result.reply}")
-        print(f"  本轮 {result.usage.total_tokens} tokens，会话累计 {session.usage.total_tokens} tokens")
+        print(
+            f"  本轮 {result.usage.total_tokens} tokens，会话累计 {session.usage.total_tokens} tokens"
+        )
 
     logger.info("程序结束，合计用量=%s", client.total_usage())
     return 0

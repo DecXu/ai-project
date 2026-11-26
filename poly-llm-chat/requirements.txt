@@ -1,0 +1,3 @@
+# python-dotenv 1.2.4, openai 3.46.0 (current tested environment)
+openai==3.46.0
+python-dotenv==1.2.4

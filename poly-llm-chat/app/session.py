@@ -69,7 +69,7 @@ class ChatSession:
         overflow = len(history) - limit
         if overflow <= 0:
             return
-        # 超出的条数为奇数时多丢一条，确保裁剪后紧跟 system 的是 user 消息，
+        # 超出的条数为奇数时（trim_context在提问和回复之间）多丢一条，确保裁剪后紧跟 system 的是 user 消息，
         # 否则会出现「首条是 assistant」的不合法上下文
         drop = overflow if overflow % 2 == 0 else overflow + 1
         self.messages = [self.messages[0], *history[drop:]]
@@ -95,7 +95,9 @@ class ChatSession:
 class SessionManager:
     """管理多个用户的会话，并记录当前活跃会话。"""
 
-    def __init__(self, client: LLMClient, config: AppConfig, default_user: str = DEFAULT_USER):
+    def __init__(
+        self, client: LLMClient, config: AppConfig, default_user: str = DEFAULT_USER
+    ):
         self.client = client
         self.config = config
         self.sessions: dict[str, ChatSession] = {}
@@ -122,6 +124,9 @@ class SessionManager:
         return list(self.config.models)
 
     def usage_report(self) -> dict[str, dict[str, int]]:
-        report = {alias: self.client.usage_for(alias).as_dict() for alias in self.config.models}
+        report = {
+            alias: self.client.usage_for(alias).as_dict()
+            for alias in self.config.models
+        }
         report["__total__"] = self.client.total_usage().as_dict()
         return report
