@@ -55,7 +55,7 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         # 测试可以预先注入 service/settings，跳过真实配置加载
-        if getattr(app.state, "settings", None) is None:
+        if getattr(app.state, "settings", None) is None: #app.state 绑定在 FastAPI 应用实例上，整个应用生命周期内共享同一份，跨所有请求存在。
             app.state.settings = load_settings()
             configure_logging(app.state.settings)
         if getattr(app.state, "service", None) is None:
@@ -73,7 +73,7 @@ def create_app(
         title="AI Sales Assistant",
         description=DESCRIPTION,
         version=__version__,
-        lifespan=lifespan,
+        lifespan=lifespan, #管理整个应用从“启动前”到“关闭后”的初始化与清理工作
     )
     if service is not None:
         app.state.service = service

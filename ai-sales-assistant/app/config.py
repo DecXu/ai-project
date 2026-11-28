@@ -32,7 +32,7 @@ class UnknownModelError(RuntimeError):
     """请求指定的模型不在允许列表中。"""
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True) #把Settings类变成“不可变（只读）对象”
 class Settings:
     api_key: str
     base_url: str
@@ -135,17 +135,13 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         raise ConfigError("缺少 LLM_BASE_URL，请在 .env 中配置")
 
     raw_models = env.get("LLM_MODELS", "").strip()
-    legacy_model = env.get("LLM_MODEL", "").strip()
-    if raw_models:
-        models = _parse_models(raw_models)
-    elif legacy_model:
-        models = {legacy_model: legacy_model}
-    else:
-        raise ConfigError("请配置 LLM_MODELS（别名:模型ID）或 LLM_MODEL")
+    if not raw_models:
+        raise ConfigError("请配置 LLM_MODELS（格式：别名:模型ID,别名:模型ID）")
+    models = _parse_models(raw_models)
 
     default_model = env.get("LLM_DEFAULT_MODEL", "").strip()
     if not default_model:
-        default_model = legacy_model if legacy_model in models else next(iter(models))
+        default_model = next(iter(models))
     if default_model not in models:
         raise ConfigError(
             f"LLM_DEFAULT_MODEL「{default_model}」不在 LLM_MODELS 中，"

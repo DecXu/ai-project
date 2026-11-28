@@ -28,7 +28,7 @@ _PROMPT_TEMPLATE = """你是一名企业 AI 解决方案售前顾问。
 """
 
 
-@lru_cache(maxsize=1)
+@lru_cache(maxsize=1) #进程级缓存，避免每次请求重复序列化。
 def build_system_prompt() -> str:
     """Schema 只生成一次，避免每次请求重复序列化。"""
     schema = json.dumps(
