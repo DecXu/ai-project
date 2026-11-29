@@ -25,7 +25,7 @@ ai-sales-assistant/
 ├── data/
 │   └── eval_cases.jsonl
 ├── reports/
-│   └── week2_eval.md
+│   └── eval.md
 ├── .env.example
 ├── .gitignore
 ├── requirements.txt
