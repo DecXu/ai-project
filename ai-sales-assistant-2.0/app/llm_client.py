@@ -193,12 +193,18 @@ class LLMClient:
             raise
         except Exception as exc:  # 全部收敛成 LLMError
             mapped = _map_exception(exc)
+            upstream_detail = ""
+            if isinstance(exc, BadRequestError):
+                # BadRequestError 通常携带服务端返回的具体原因，例如“模型不存在”或“参数不合法”。
+                # 只记日志排查，不回传给前端，避免暴露服务端内部细节。
+                upstream_detail = getattr(exc, "message", "") or getattr(exc, "body", "") or str(exc)
             logger.warning(
-                "调用模型失败 alias=%s model=%s code=%s retryable=%s",
+                "调用模型失败 alias=%s model=%s code=%s retryable=%s upstream_detail=%s",
                 model_alias,
                 model,
                 mapped.code,
                 mapped.retryable,
+                upstream_detail[:200] if upstream_detail else "",
             )
             raise mapped from exc
 
@@ -301,11 +307,15 @@ class LLMClient:
             raise
         except Exception as exc:
             mapped = _map_exception(exc)
+            upstream_detail = ""
+            if isinstance(exc, BadRequestError):
+                upstream_detail = getattr(exc, "message", "") or getattr(exc, "body", "") or str(exc)
             logger.warning(
-                "流式调用模型失败 alias=%s model=%s code=%s",
+                "流式调用模型失败 alias=%s model=%s code=%s upstream_detail=%s",
                 model_alias,
                 model,
                 mapped.code,
+                upstream_detail[:200] if upstream_detail else "",
             )
             raise mapped from exc
 

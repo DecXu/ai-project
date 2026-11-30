@@ -84,22 +84,26 @@ class ChatService:
                 ) from exc
 
             accumulate_usage(total_usage, result.usage)
-            messages.append(
-                {
-                    "role": "assistant",
-                    "content": result.content,
-                    "tool_calls": [
-                        {
-                            "id": tc["id"],
+            # assistant 消息里的 tool_calls 必须是 OpenAI 标准格式：
+            # {"id", "type": "function", "function": {"name", "arguments"}}
+            # 否则多轮回传时服务商会以 400 拒绝。
+            assistant_message: dict[str, object] = {
+                "role": "assistant",
+                "content": result.content or None,
+            }
+            if result.tool_calls:
+                assistant_message["tool_calls"] = [
+                    {
+                        "id": tc["id"],
+                        "type": "function",
+                        "function": {
                             "name": tc["name"],
                             "arguments": tc["arguments"],
-                        }
-                        for tc in result.tool_calls
-                    ]
-                    if result.tool_calls
-                    else None,
-                }
-            )
+                        },
+                    }
+                    for tc in result.tool_calls
+                ]
+            messages.append(assistant_message)
 
             if not result.tool_calls:
                 final_content = result.content
@@ -211,6 +215,24 @@ class ChatService:
                     # 工具调用（流结束事件携带）
                     if event.tool_calls:
                         round_had_tool_calls = True
+                        # 先补全标准格式的 assistant 消息，再回传工具结果
+                        messages.append(
+                            {
+                                "role": "assistant",
+                                "content": None,
+                                "tool_calls": [
+                                    {
+                                        "id": tc["id"],
+                                        "type": "function",
+                                        "function": {
+                                            "name": tc["name"],
+                                            "arguments": tc["arguments"],
+                                        },
+                                    }
+                                    for tc in event.tool_calls
+                                ],
+                            }
+                        )
                         for tc in event.tool_calls:
                             execution = self.tool_service.call(
                                 tc["name"], tc["arguments"]
