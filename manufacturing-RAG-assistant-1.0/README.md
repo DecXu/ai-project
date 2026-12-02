@@ -45,7 +45,7 @@
 ## 快速开始
 
 ```bash
-# 在项目根目录（manufacturing_RAG_assistant_1.0/）执行
+# 在项目根目录（manufacturing-RAG-assistant-1.0/）执行
 python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt

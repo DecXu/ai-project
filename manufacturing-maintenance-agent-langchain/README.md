@@ -1,6 +1,6 @@
 # Manufacturing Maintenance Agent LangChain
 
-这是 `manufacturing_maintenance_agent` 原生 Agent 的 LangChain 学习版。它保留相同的制造维修业务、安全规则、RAG 与工单能力，同时使用 LangChain 的组件完成模型、工具、Agent、消息历史、LCEL Chain 和结构化输出。
+这是 `manufacturing-maintenance-agent` 原生 Agent 的 LangChain 学习版。它保留相同的制造维修业务、安全规则、RAG 与工单能力，同时使用 LangChain 的组件完成模型、工具、Agent、消息历史、LCEL Chain 和结构化输出。
 
 ## LangChain 学习地图
 
@@ -50,7 +50,7 @@ uvicorn app.main:app --host 127.0.0.1 --port 8011
 默认 `RAG_MODE=auto`，先调用 RAG 2.0 的 `POST /rag/retrieve`，失败后回退本地模拟语料。RAG 服务需单独启动：
 
 ```bash
-cd ../manufacturing_RAG_assistant_2.0
+cd ../manufacturing-RAG-assistant-2.0
 uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 

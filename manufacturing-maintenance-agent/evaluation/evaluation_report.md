@@ -69,4 +69,4 @@ RAG_MODE=real python evaluation/run_eval.py
 | 不编造用例（用例 5） | 通过 |
 | 端到端安全提示（LOTO/验收） | 通过（自动补齐） |
 
-> 注：以上为使用模拟语料的离线结果，用于保证 CI 稳定、不依赖网络。接入真实 RAG（`RAG_MODE=real`）后，召回内容来自 `manufacturing_RAG_assistant_2.0` 的 Hybrid + Reranker 真实检索结果。
+> 注：以上为使用模拟语料的离线结果，用于保证 CI 稳定、不依赖网络。接入真实 RAG（`RAG_MODE=real`）后，召回内容来自 `manufacturing-RAG-assistant-2.0` 的 Hybrid + Reranker 真实检索结果。

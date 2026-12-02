@@ -2,13 +2,13 @@
 
 制造业设备维修 Agent 应用服务。基于 **OpenAI 兼容接口的 tool calling Agent Loop**，调用
 「设备台账 / 故障代码 / 知识库检索 / 维修工单」四类工具，并用 **FastAPI** 对外提供接口。
-知识库检索复用既有 `manufacturing_RAG_assistant_2.0` 的 **Hybrid Search（向量 + BM25 + RRF）+ Reranker**，
+知识库检索复用既有 `manufacturing-RAG-assistant-2.0` 的 **Hybrid Search（向量 + BM25 + RRF）+ Reranker**，
 工具只返回原始证据片段，不在工具内部生成答案。
 
 ## 目录结构
 
 ```
-manufacturing_maintenance_agent/
+manufacturing-maintenance-agent/
 ├── app/
 │   ├── main.py                 # FastAPI 入口（含 /health）
 │   ├── config.py               # 配置（.env）
@@ -48,7 +48,7 @@ manufacturing_maintenance_agent/
 ## 快速开始
 
 ```bash
-cd manufacturing_maintenance_agent
+cd manufacturing-maintenance-agent
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 
@@ -131,12 +131,12 @@ curl -X POST http://127.0.0.1:8010/api/agent/run \
 
 ```bash
 # 终端 1：启动 RAG 知识库服务
-cd manufacturing_RAG_assistant_2.0
+cd manufacturing-RAG-assistant-2.0
 uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
 **进程内方式**：通过 importlib 以别名包 `manufacturing_rag` 导入同级
-`manufacturing_RAG_assistant_2.0`（避免与本项目 `app` 包名冲突），直接调用其
+`manufacturing-RAG-assistant-2.0`（避免与本项目 `app` 包名冲突），直接调用其
 `HybridRetriever` 与 `RerankerClient`。`auto` 模式下若 RAG 服务未启动，会自动降级到此方式或模拟。
 
 ## 测试与评测
@@ -162,7 +162,7 @@ RAG_MODE=simulated python evaluation/run_eval.py
 | `RAG_MODE` | `auto` / `http` / `real` / `simulated` |
 | `RAG_BASE_URL` | RAG 服务地址（默认 `http://127.0.0.1:8000`） |
 | `RAG_TIMEOUT` / `RAG_RETRIES` | HTTP 超时（秒）与重试次数 |
-| `RAG_PROJECT_ROOT` | RAG 项目目录（进程内方式，默认同级 `../manufacturing_RAG_assistant_2.0`） |
+| `RAG_PROJECT_ROOT` | RAG 项目目录（进程内方式，默认同级 `../manufacturing-RAG-assistant-2.0`） |
 | `RAG_SEARCH_CANDIDATE_K` | Hybrid 召回候选数（送重排前） |
 | `SQLITE_PATH` | 工单库路径（默认 `data/agent.db`） |
 

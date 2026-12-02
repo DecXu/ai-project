@@ -36,7 +36,7 @@
 ## 目录结构
 
 ```
-manufacturing_RAG_assistant_2.0/
+manufacturing-RAG-assistant-2.0/
 ├── app/
 │   ├── main.py                 # FastAPI 入口与三个接口
 │   ├── config.py               # 环境变量配置（含改写/混合/重排参数）
@@ -67,7 +67,7 @@ manufacturing_RAG_assistant_2.0/
 ## 快速开始
 
 ```bash
-cd manufacturing_RAG_assistant_2.0
+cd manufacturing-RAG-assistant-2.0
 python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt

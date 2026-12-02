@@ -42,7 +42,7 @@ def build_agent(alias: str | None = None, max_steps: int | None = None):
         tools=TOOLS,
         system_prompt=SYSTEM_PROMPT,
         middleware=middleware,
-        name="manufacturing_maintenance_agent",
+        name="manufacturing-maintenance-agent",
     )
 
 

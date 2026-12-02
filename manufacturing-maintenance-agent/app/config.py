@@ -35,7 +35,7 @@ class Settings(BaseSettings):
     # ---- RAG 集成 ----
     # auto: http → 进程内 → 模拟；http: 只走 RAG 服务 HTTP；real: 只走进程内；simulated: 只用模拟
     rag_mode: str = "auto"
-    rag_project_root: Path = BASE_DIR.parent / "manufacturing_RAG_assistant_2.0"
+    rag_project_root: Path = BASE_DIR.parent / "manufacturing-RAG-assistant-2.0"
     rag_base_url: str = "http://127.0.0.1:8000"
     rag_timeout: float = 30.0
     rag_retries: int = Field(default=1, ge=0, le=5)

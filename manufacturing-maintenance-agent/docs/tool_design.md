@@ -49,7 +49,7 @@
 
 ## RAG 适配层（services/rag_client.py）
 
-把「`manufacturing_RAG_assistant_2.0`」的检索能力包装成 `RagClient.search()`：
+把「`manufacturing-RAG-assistant-2.0`」的检索能力包装成 `RagClient.search()`：
 
 1. **两种真实后端**：
    - **HTTP（推荐）**：调用 RAG 服务的 `POST /rag/retrieve`，只做 Hybrid + Reranker、返回完整证据，服务解耦。

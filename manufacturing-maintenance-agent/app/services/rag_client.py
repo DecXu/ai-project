@@ -1,6 +1,6 @@
 """RAG 适配层。
 
-把「manufacturing_RAG_assistant_2.0」的检索能力（Hybrid Search + Reranker）包装成
+把「manufacturing-RAG-assistant-2.0」的检索能力（Hybrid Search + Reranker）包装成
 只返回「原始证据片段」的 Python 检索接口，**不在内部生成答案**。
 
 后端（由 RAG_MODE 控制）：
