@@ -16,7 +16,7 @@
 ## 目录结构
 
 ```
-manufacturing-rag/
+.
 ├── app/
 │   ├── main.py                 # FastAPI 入口与三个接口
 │   ├── config.py               # 环境变量配置
@@ -45,7 +45,7 @@ manufacturing-rag/
 ## 快速开始
 
 ```bash
-cd manufacturing-rag
+# 在项目根目录（manufacturing_RAG_assistant_1.0/）执行
 python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
