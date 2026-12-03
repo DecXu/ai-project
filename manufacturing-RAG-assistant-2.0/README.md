@@ -22,7 +22,7 @@
   │
   ▼  ① Query Rewrite（qwen 文本模型）
   │     └─ rewritten_query + keywords（失败则回退原问题）
-  ▼  ② 混合召回（并行）
+  ▼  ② 混合召回（可优化为并行）
   │     ├─ 向量检索：embedding → Chroma Top-N（语义）
   │     └─ BM25 检索：jieba 分词 → rank_bm25 Top-N（关键词）
   ▼  ③ RRF 融合
@@ -38,7 +38,7 @@
 ```
 manufacturing-RAG-assistant-2.0/
 ├── app/
-│   ├── main.py                 # FastAPI 入口与三个接口
+│   ├── main.py                 # FastAPI 入口与四个接口（上传/索引/问答/仅检索）
 │   ├── config.py               # 环境变量配置（含改写/混合/重排参数）
 │   ├── schemas.py              # 请求 / 响应模型
 │   ├── prompts.py              # RAG 提示词
@@ -85,6 +85,8 @@ uvicorn app.main:app --reload --port 8000
 打开 `http://127.0.0.1:8000/docs` 查看交互式文档。
 
 ## 接口
+
+提供四个业务接口：文档上传、索引构建、问答（生成答案）、仅检索（`/rag/retrieve`，只返回证据片段，不生成答案）。所有接口均在 `http://127.0.0.1:8000/docs` 自动生成 OpenAPI 文档。
 
 ### 1. 上传 PDF
 
@@ -161,6 +163,51 @@ curl -X POST http://127.0.0.1:8000/rag/query \
 
 `score` 在混合检索下为 RRF 融合分数（越大越靠前）；各来源同时保留 `vector_score / bm25_score / rrf_score / rerank_score`，便于排查检索链路。
 
+### 4. 仅检索（不生成答案）
+
+只做 Query Rewrite → 混合召回 → RRF 融合 → qwen3-rerank 重排，返回完整证据片段，不调用生成模型。适合前端自行组织答案、调试检索链路或做下游二次处理。
+
+```bash
+curl -X POST http://127.0.0.1:8000/rag/retrieve \
+  -H "Content-Type: application/json" \
+  -d '{"query": "VMC-01 主轴报警", "top_k": 5}'
+```
+
+与 `/rag/query` 的区别：
+- 参数字段为 `query`（不是 `question`），无 `model` 字段（不生成答案）
+- 响应里 `content` 是**完整片段**，不做 160 字截断；`snippet` 字段不返回
+- 不调用文本模型生成答案；若 `use_rewrite` 为 true，仅会调用改写模型
+
+响应示例：
+
+```json
+{
+  "results": [
+    {
+      "id": 1,
+      "chunk_id": "OP-001_..._p3_c0",
+      "doc_id": "OP-001",
+      "document_id": "OP-001_数控立式加工中心_VMC-01_操作手册",
+      "source": "OP-001_数控立式加工中心_VMC-01_操作手册.pdf",
+      "page": 3,
+      "score": 0.0274,
+      "content": "数控立式加工中心 VMC-01 主轴报警处理步骤：1. 检查主轴电机……",
+      "retrieval": "hybrid+rerank",
+      "vector_score": 0.8231,
+      "bm25_score": 6.42,
+      "rrf_score": 0.0274,
+      "rerank_score": 0.9812
+    }
+  ],
+  "top_k": 5,
+  "latency_ms": 180,
+  "rewritten_query": "数控加工中心 VMC-01 主轴报警 处理步骤",
+  "query_rewrite": {"original_query": "...", "rewritten_query": "...", "keywords": ["主轴报警", "VMC-01"], "applied": true, "error": ""},
+  "retrieval_mode": "hybrid",
+  "rerank": {"applied": true, "model": "qwen3-rerank", "error": ""}
+}
+```
+
 ### 健康检查
 
 ```bash
@@ -221,6 +268,7 @@ pytest -q
 - `test_hybrid_retriever.py`：RRF 融合、向量 + BM25 合并、查询透传
 - `test_reranker.py`：原生/兼容响应解析、HTTP 失败 fail-open、缺 Key 跳过
 - `test_rag_api.py`：上传/索引/问答接口，以及「改写 → 混合检索 → 重排」全链路
+- `test_rag_retrieve.py`：仅检索端点 `/rag/retrieve`，返回完整片段、不生成答案、空查询校验
 
 ## 设计说明
 
