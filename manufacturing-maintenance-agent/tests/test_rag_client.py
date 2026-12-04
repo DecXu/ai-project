@@ -102,11 +102,10 @@ def test_search_http_calls_retrieve_endpoint_and_maps():
     assert all(item["is_simulated"] is False for item in results)
 
 
-def test_auto_falls_back_to_simulated_when_http_and_inprocess_fail(tmp_path):
+def test_auto_falls_back_to_simulated_when_http_fails():
     settings = Settings(
         rag_mode="auto",
         rag_base_url="http://127.0.0.1:1",
-        rag_project_root=tmp_path / "no_such_project",
     )
     fake = FakeHttpClient(error=ConnectionError("connection refused"))
     client = RagClient(settings, http_client=fake)
@@ -115,7 +114,7 @@ def test_auto_falls_back_to_simulated_when_http_and_inprocess_fail(tmp_path):
         "VMC-01 V101 报警 维修 验收 挂牌上锁 操作手册 维修手册", top_k=5
     )
 
-    assert results, "http 与进程内都失败时应回退到模拟"
+    assert results, "http 失败时应回退到模拟"
     assert all(item["is_simulated"] is True for item in results)
     assert {"FC-001", "MT-001", "OP-001", "SOP-M01", "SOP-M04"} <= {
         item["doc_id"] for item in results

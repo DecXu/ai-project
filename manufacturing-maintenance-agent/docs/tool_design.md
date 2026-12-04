@@ -49,20 +49,19 @@
 
 ## RAG 适配层（services/rag_client.py）
 
-把「`manufacturing-RAG-assistant-2.0`」的检索能力包装成 `RagClient.search()`：
+把检索能力包装成 `RagClient.search()`：
 
-1. **两种真实后端**：
-   - **HTTP（推荐）**：调用 RAG 服务的 `POST /rag/retrieve`，只做 Hybrid + Reranker、返回完整证据，服务解耦。
-   - **进程内**：通过 importlib 以别名包 `manufacturing_rag` 导入 RAG 项目（避免与本项目 `app` 同名冲突），直接调用其 `HybridRetriever`（向量 + BM25 + RRF）与 `RerankerClient`（qwen3-rerank）。
+1. **后端**：
+   - **HTTP（推荐）**：调用 RAG 服务的 `POST /rag/retrieve`，只做检索、返回完整证据，服务解耦。
+   - **模拟**：只用本地模拟语料 `data/simulated_docs.json`（离线演示/测试，标记 `is_simulated=true`）。
 2. **不生成答案**：只做「召回 → 重排 → 映射为证据」，生成在 Agent 层。
 3. **元数据映射**：从 RAG 的 `document_id` 解析 `doc_id`（如 `FC-001`）与 `doc_type`（OP/MT/FC/SOP/FAQ 前缀），结合设备台账推断 `equipment_id`；HTTP 后端会多召回候选再按 `doc_type`/`equipment_id` 过滤后截取 Top-K。
-4. **四种模式**（`RAG_MODE`）：
+4. **三种模式**（`RAG_MODE`）：
    - `http`：只走 RAG 服务 HTTP。
-   - `real`：只走进程内。
    - `simulated`：只用本地模拟语料 `data/simulated_docs.json`（离线演示/测试，标记 `is_simulated=true`）。
-   - `auto`：`http → 进程内 → 模拟` 逐级降级。
+   - `auto`：`http → 模拟` 逐级降级。
 
-> RAG 2.0 新增的 `/rag/retrieve` 响应结构（完整 `content`）：
+> `/rag/retrieve` 响应结构（完整 `content`）：
 > ```json
 > {"results":[{"doc_id":"FC-001","page":1,"content":"完整片段…","score":0.81,"rerank_score":0.81,"vector_score":0.6,"bm25_score":0.7}],"retrieval_mode":"hybrid","rerank":{"applied":true}}
 > ```

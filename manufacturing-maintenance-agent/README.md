@@ -120,24 +120,17 @@ curl -X POST http://127.0.0.1:8010/api/agent/run \
 
 | 模式 | 行为 |
 |------|------|
-| `auto`（默认） | `http → 进程内 → 模拟`，逐级降级 |
+| `auto`（默认） | `http → 模拟`，逐级降级 |
 | `http` | 通过 HTTP 调用 RAG 服务 `POST /rag/retrieve`（服务解耦，推荐） |
-| `real` | 进程内复用 Hybrid + Reranker（importlib 别名导入） |
 | `simulated` | 只用 `data/simulated_docs.json`（离线演示/测试） |
 
-**HTTP 方式（推荐）**：RAG 2.0 已提供仅检索端点 `POST /rag/retrieve`，只做 Hybrid + Reranker、
-返回**完整证据片段、不生成答案**。先启动 RAG 服务，再将 `RAG_MODE=http`（或 `auto`）并配置
-`RAG_BASE_URL`：
+**HTTP 方式（推荐）**：RAG 知识库服务提供仅检索端点 `POST /rag/retrieve`，只做检索、返回**完整证据片段、不生成答案**。先启动 RAG 服务，再将 `RAG_MODE=http`（或 `auto`）并配置 `RAG_BASE_URL`：
 
 ```bash
 # 终端 1：启动 RAG 知识库服务
 cd manufacturing-RAG-assistant-2.0
 uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
-
-**进程内方式**：通过 importlib 以别名包 `manufacturing_rag` 导入同级
-`manufacturing-RAG-assistant-2.0`（避免与本项目 `app` 包名冲突），直接调用其
-`HybridRetriever` 与 `RerankerClient`。`auto` 模式下若 RAG 服务未启动，会自动降级到此方式或模拟。
 
 ## 测试与评测
 
@@ -159,10 +152,9 @@ RAG_MODE=simulated python evaluation/run_eval.py
 | `LLM_MODELS` | `别名:模型ID` 逗号分隔，如 `flash:qwen3.8-flash,strong:qwen3.8-max` |
 | `LLM_DEFAULT_MODEL` | 默认别名 |
 | `AGENT_MAX_STEPS` | Agent 最大推理步数（默认 6） |
-| `RAG_MODE` | `auto` / `http` / `real` / `simulated` |
+| `RAG_MODE` | `auto` / `http` / `simulated` |
 | `RAG_BASE_URL` | RAG 服务地址（默认 `http://127.0.0.1:8000`） |
 | `RAG_TIMEOUT` / `RAG_RETRIES` | HTTP 超时（秒）与重试次数 |
-| `RAG_PROJECT_ROOT` | RAG 项目目录（进程内方式，默认同级 `../manufacturing-RAG-assistant-2.0`） |
 | `RAG_SEARCH_CANDIDATE_K` | Hybrid 召回候选数（送重排前） |
 | `SQLITE_PATH` | 工单库路径（默认 `data/agent.db`） |
 

@@ -1,25 +1,19 @@
 """RAG 适配层。
 
-把「manufacturing-RAG-assistant-2.0」的检索能力（Hybrid Search + Reranker）包装成
-只返回「原始证据片段」的 Python 检索接口，**不在内部生成答案**。
+把检索能力包装成只返回「原始证据片段」的 Python 检索接口，**不在内部生成答案**。
 
 后端（由 RAG_MODE 控制）：
 - http      : 通过 HTTP 调用 RAG 服务的 POST /rag/retrieve（服务解耦，推荐）。
-- real      : 进程内导入 RAG 项目，直接调用 HybridRetriever + RerankerClient。
 - simulated : 只用本地模拟语料 data/simulated_docs.json（离线演示/测试）。
-- auto      : 依次尝试 http → 进程内 → 模拟，任一层可用即返回。
+- auto      : 依次尝试 http → 模拟，任一层可用即返回。
 
-两种真实后端最终都返回统一的证据结构：
+返回统一的证据结构：
     {doc_id, page, equipment_id, doc_type, section, content, score, is_simulated}
 """
 
-import importlib
-import importlib.util
 import json
 import logging
 import re
-import sys
-import threading
 from pathlib import Path
 from typing import Any
 
@@ -40,9 +34,8 @@ _ASCII_TOKEN = re.compile(r"[a-z0-9][a-z0-9\-]+")
 # RAG_MODE -> 后端尝试顺序
 _BACKEND_ORDER = {
     "http": ["http"],
-    "real": ["inprocess"],
     "simulated": ["simulated"],
-    "auto": ["http", "inprocess", "simulated"],
+    "auto": ["http", "simulated"],
 }
 
 
@@ -50,9 +43,6 @@ class RagClient:
     def __init__(self, settings: Settings, http_client: Any | None = None):
         self.settings = settings
         self.mode = settings.rag_mode
-        self._lock = threading.Lock()
-        self._retriever = None
-        self._reranker = None
         self._http_client = http_client
         self._registry = self._load_registry()
         self._sim_docs = self._load_sim_docs()
@@ -113,7 +103,7 @@ class RagClient:
         top_k = max(1, min(int(top_k), 20))
         last_error: Exception | None = None
 
-        for backend in _BACKEND_ORDER.get(self.mode, ["inprocess"]):
+        for backend in _BACKEND_ORDER.get(self.mode, ["http", "simulated"]):
             try:
                 results = self._run_backend(
                     backend, query, top_k, doc_type, equipment_type
@@ -146,7 +136,7 @@ class RagClient:
             return self._search_http(query, top_k, doc_type, equipment_type)
         if backend == "simulated":
             return self._search_simulated(query, top_k, doc_type, equipment_type)
-        return self._search_inprocess(query, top_k, doc_type, equipment_type)
+        raise ValueError(f"未知的 RAG 后端：{backend}")
 
     # ------------------------------------------------------------ HTTP 后端
     def _get_http_client(self) -> Any:
@@ -229,115 +219,6 @@ class RagClient:
                     "section": item.get("section", "") or "",
                     "content": item.get("content", ""),
                     "score": round(float(score), 4) if score is not None else None,
-                    "is_simulated": False,
-                }
-            )
-            if len(results) >= top_k:
-                break
-        return results
-
-    # ------------------------------------------------------------ 进程内后端
-    def _ensure_rag(self) -> None:
-        if self._retriever is not None:
-            return
-        with self._lock:
-            if self._retriever is not None:
-                return
-
-            rag_root = self.settings.resolved_rag_project_root
-            pkg_dir = rag_root / "app"
-            if not pkg_dir.exists():
-                raise RuntimeError(f"未找到 RAG 项目：{rag_root}")
-
-            alias = "manufacturing_rag"
-            if alias not in sys.modules:
-                spec = importlib.util.spec_from_file_location(
-                    alias,
-                    pkg_dir / "__init__.py",
-                    submodule_search_locations=[str(pkg_dir)],
-                )
-                if spec is None or spec.loader is None:
-                    raise RuntimeError("无法加载 RAG 包")
-                module = importlib.util.module_from_spec(spec)
-                sys.modules[alias] = module
-                spec.loader.exec_module(module)
-
-            services = importlib.import_module(f"{alias}.services")
-            rag_config = importlib.import_module(f"{alias}.config")
-
-            rag_settings = rag_config.get_settings()
-            store = services.build_vector_store(rag_settings)
-            if store.count() == 0:
-                raise RuntimeError("RAG 向量库为空，请先在 RAG 项目执行入库")
-
-            embedding = services.build_embedding_client(rag_settings)
-            retriever = services.build_retriever(
-                rag_settings, embedding_client=embedding, vector_store=store
-            )
-            reranker = services.RerankerClient(
-                api_key=rag_settings.effective_rerank_api_key,
-                base_url=rag_settings.rerank_base_url,
-                model=rag_settings.rerank_model,
-                timeout=rag_settings.rerank_timeout,
-                fail_open=True,
-            )
-            self._retriever = retriever
-            self._reranker = reranker
-            logger.info("进程内 RAG 检索器已就绪（Hybrid + Reranker）")
-
-    def _search_inprocess(
-        self, query: str, top_k: int, doc_type: str | None, equipment_type: str | None
-    ) -> list[dict[str, Any]]:
-        self._ensure_rag()
-        candidate_k = max(top_k, self.settings.rag_search_candidate_k)
-
-        chunks = self._retriever.retrieve(query, candidate_k)
-
-        if chunks and self._reranker is not None:
-            documents = [chunk.content for chunk in chunks]
-            rerank = self._reranker.rerank(
-                query, documents, top_n=min(candidate_k, len(documents))
-            )
-            if rerank.applied and rerank.hits:
-                reordered = []
-                for hit in rerank.hits:
-                    chunk = chunks[hit.index]
-                    chunk.rerank_score = round(hit.relevance_score, 4)
-                    reordered.append(chunk)
-                chunks = reordered
-
-        query_equipment = self._equipment_of(query)
-        results: list[dict[str, Any]] = []
-        for chunk in chunks:
-            metadata = chunk.metadata or {}
-            doc_id = self._doc_id_of(
-                metadata.get("document_id", ""), getattr(chunk, "chunk_id", "")
-            )
-            chunk_doc_type = self._doc_type_of(doc_id)
-            if doc_type and chunk_doc_type != doc_type:
-                continue
-
-            equipment_id = self._equipment_of(
-                f"{metadata.get('document_id', '')} {metadata.get('source', '')}"
-            )
-            if query_equipment and equipment_id and equipment_id != query_equipment:
-                continue
-            if equipment_type:
-                chunk_type = self._equipment_type(equipment_id)
-                if chunk_type is not None and chunk_type != equipment_type:
-                    continue
-
-            rerank_score = getattr(chunk, "rerank_score", None)
-            score = rerank_score if rerank_score is not None else chunk.score
-            results.append(
-                {
-                    "doc_id": doc_id,
-                    "page": metadata.get("page"),
-                    "equipment_id": equipment_id,
-                    "doc_type": chunk_doc_type,
-                    "section": metadata.get("section", "") or "",
-                    "content": chunk.content,
-                    "score": round(float(score), 4),
                     "is_simulated": False,
                 }
             )

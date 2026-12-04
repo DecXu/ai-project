@@ -7,7 +7,7 @@
 默认模拟语料即可离线运行：
     RAG_MODE=simulated python evaluation/run_eval.py
 评测真实 RAG（会调用 embedding 与 reranker）：
-    RAG_MODE=real python evaluation/run_eval.py
+    RAG_MODE=http python evaluation/run_eval.py
 """
 
 import csv
