@@ -5,8 +5,8 @@
 | 工具 | 数据来源 | 作用 |
 |------|----------|------|
 | `get_equipment_profile` | 设备信息配置表 `data/equipment_registry.json` | 查询设备基本信息与关联文档 |
-| `lookup_fault_code` | 本地模拟语料 `data/simulated_docs.json` | 查询指定设备和报警代码 |
-| `search_maintenance_docs` | 本地模拟语料 `data/simulated_docs.json` | 按关键词和设备类型检索手册、SOP |
+| `lookup_fault_code` | 现有 RAG 检索服务 | 查询指定设备和报警代码 |
+| `search_maintenance_docs` | 现有 RAG 检索服务 | 按关键词和设备类型检索手册、SOP |
 | `create_maintenance_ticket_draft` | 本地 SQLite | 生成维修工单草稿 |
 
 ## 参数与返回
@@ -51,9 +51,20 @@
 
 把检索能力包装成 `RagClient.search()`：
 
-1. **数据来源**：本地模拟语料 `data/simulated_docs.json`（离线演示/测试，结果标记 `is_simulated=true`）。
-2. **不生成答案**：只做「关键词匹配 → 映射为证据」，生成在 Agent 层。
-3. **元数据映射**：直接读取语料中的 `doc_id / doc_type / equipment_id`，并按 `doc_type` / `equipment_id` 过滤后截取 Top-K。
+1. **后端**：
+   - **HTTP（推荐）**：调用 RAG 服务的 `POST /rag/retrieve`，只做检索、返回完整证据，服务解耦。
+   - **模拟**：只用本地模拟语料 `data/simulated_docs.json`（离线演示/测试，标记 `is_simulated=true`）。
+2. **不生成答案**：只做「召回 → 重排 → 映射为证据」，生成在 Agent 层。
+3. **元数据映射**：从 RAG 的 `document_id` 解析 `doc_id`（如 `FC-001`）与 `doc_type`（OP/MT/FC/SOP/FAQ 前缀），结合设备台账推断 `equipment_id`；HTTP 后端会多召回候选再按 `doc_type`/`equipment_id` 过滤后截取 Top-K。
+4. **三种模式**（`RAG_MODE`）：
+   - `http`：只走 RAG 服务 HTTP。
+   - `simulated`：只用本地模拟语料 `data/simulated_docs.json`（离线演示/测试，标记 `is_simulated=true`）。
+   - `auto`：`http → 模拟` 逐级降级。
+
+> `/rag/retrieve` 响应结构（完整 `content`）：
+> ```json
+> {"results":[{"doc_id":"FC-001","page":1,"content":"完整片段…","score":0.81,"rerank_score":0.81,"vector_score":0.6,"bm25_score":0.7}],"retrieval_mode":"hybrid","rerank":{"applied":true}}
+> ```
 
 ## 注册与执行
 

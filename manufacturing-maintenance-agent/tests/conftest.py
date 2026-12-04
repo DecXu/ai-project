@@ -10,6 +10,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 _TMP = Path(tempfile.mkdtemp(prefix="maint_test_"))
+os.environ["RAG_MODE"] = "simulated"
 os.environ["SQLITE_PATH"] = str(_TMP / "agent.db")
 os.environ["EQUIPMENT_REGISTRY_PATH"] = str(ROOT / "data" / "equipment_registry.json")
 os.environ["SIMULATED_DOCS_PATH"] = str(ROOT / "data" / "simulated_docs.json")
