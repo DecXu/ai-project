@@ -18,11 +18,8 @@
 ## 运行方式
 
 ```bash
-# 离线（模拟语料，无网络）
-RAG_MODE=simulated python evaluation/run_eval.py
-
-# 真实 RAG（通过 HTTP 调用 RAG 服务）
-RAG_MODE=http python evaluation/run_eval.py
+# 离线（本地模拟语料，无网络）
+python evaluation/run_eval.py
 ```
 
 ## 结果（模拟语料，离线）
@@ -69,4 +66,4 @@ RAG_MODE=http python evaluation/run_eval.py
 | 不编造用例（用例 5） | 通过 |
 | 端到端安全提示（LOTO/验收） | 通过（自动补齐） |
 
-> 注：以上为使用模拟语料的离线结果，用于保证 CI 稳定、不依赖网络。接入真实 RAG（`RAG_MODE=http`）后，召回内容来自 RAG 服务的 Hybrid + Reranker 真实检索结果。
+> 注：以上为使用本地模拟语料的离线结果，用于保证 CI 稳定、不依赖网络。

@@ -53,4 +53,4 @@ POST /api/agent/run {question}
 
 ## 与 RAG 项目的关系
 
-`services/rag_client.py` 负责把检索能力适配成本项目工具可直接调用的检索接口（HTTP 或本地模拟），详见 `docs/tool_design.md`。
+`services/rag_client.py` 负责把检索能力适配成本项目工具可直接调用的检索接口（本地模拟语料），详见 `docs/tool_design.md`。

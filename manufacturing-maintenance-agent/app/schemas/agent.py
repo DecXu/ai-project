@@ -84,6 +84,5 @@ class HealthResponse(BaseModel):
     status: str
     app: str
     version: str
-    rag_mode: str
     tool_count: int
     ticket_count: int

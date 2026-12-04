@@ -18,7 +18,6 @@ def _health() -> HealthResponse:
         status="ok",
         app=settings.app_name,
         version=settings.app_version,
-        rag_mode=settings.rag_mode,
         tool_count=len(TOOL_SPECS),
         ticket_count=store.count(),
     )

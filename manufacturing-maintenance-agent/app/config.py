@@ -32,28 +32,11 @@ class Settings(BaseSettings):
     # ---- Agent ----
     agent_max_steps: int = Field(default=6, ge=1, le=20)
 
-    # ---- RAG 集成 ----
-    # auto: http → 模拟；http: 只走 RAG 服务 HTTP；simulated: 只用模拟
-    rag_mode: str = "auto"
-    rag_base_url: str = "http://127.0.0.1:8000"
-    rag_timeout: float = 30.0
-    rag_retries: int = Field(default=1, ge=0, le=5)
-    rag_search_candidate_k: int = Field(default=20, ge=1)
-    rag_use_query_rewrite: bool = False
-
     # ---- 数据与存储 ----
     data_dir: Path = BASE_DIR / "data"
     sqlite_path: Path | None = None
     equipment_registry_path: Path | None = None
     simulated_docs_path: Path | None = None
-
-    @field_validator("rag_mode")
-    @classmethod
-    def _validate_rag_mode(cls, value: str) -> str:
-        value = value.strip().lower()
-        if value not in {"auto", "http", "simulated"}:
-            raise ValueError("RAG_MODE 只能是 auto / http / simulated")
-        return value
 
     @field_validator("llm_models")
     @classmethod

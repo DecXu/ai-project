@@ -2,10 +2,7 @@
 
 把检索能力包装成只返回「原始证据片段」的 Python 检索接口，**不在内部生成答案**。
 
-后端（由 RAG_MODE 控制）：
-- http      : 通过 HTTP 调用 RAG 服务的 POST /rag/retrieve（服务解耦，推荐）。
-- simulated : 只用本地模拟语料 data/simulated_docs.json（离线演示/测试）。
-- auto      : 依次尝试 http → 模拟，任一层可用即返回。
+数据来源：本地模拟语料 data/simulated_docs.json（离线演示/测试）。
 
 返回统一的证据结构：
     {doc_id, page, equipment_id, doc_type, section, content, score, is_simulated}
@@ -21,29 +18,12 @@ from ..config import Settings
 
 logger = logging.getLogger(__name__)
 
-_DOC_TYPE_BY_PREFIX = {
-    "OP": "manual",
-    "MT": "repair",
-    "FC": "fault_code",
-    "SOP": "sop",
-    "FAQ": "faq",
-}
-
 _ASCII_TOKEN = re.compile(r"[a-z0-9][a-z0-9\-]+")
-
-# RAG_MODE -> 后端尝试顺序
-_BACKEND_ORDER = {
-    "http": ["http"],
-    "simulated": ["simulated"],
-    "auto": ["http", "simulated"],
-}
 
 
 class RagClient:
-    def __init__(self, settings: Settings, http_client: Any | None = None):
+    def __init__(self, settings: Settings):
         self.settings = settings
-        self.mode = settings.rag_mode
-        self._http_client = http_client
         self._registry = self._load_registry()
         self._sim_docs = self._load_sim_docs()
 
@@ -69,16 +49,6 @@ class RagClient:
         return list(self._registry.keys())
 
     # ------------------------------------------------------------ 元数据解析
-    @staticmethod
-    def _doc_id_of(document_id: str, chunk_id: str = "") -> str:
-        source = document_id or chunk_id or ""
-        return source.split("_")[0] if source else ""
-
-    @staticmethod
-    def _doc_type_of(doc_id: str) -> str | None:
-        prefix = (doc_id or "").split("-")[0].upper()
-        return _DOC_TYPE_BY_PREFIX.get(prefix)
-
     def _equipment_of(self, text: str) -> str | None:
         haystack = text or ""
         for equipment_id in self._registry:
@@ -101,130 +71,7 @@ class RagClient:
     ) -> list[dict[str, Any]]:
         """返回证据片段列表（原始文本，不含生成答案）。"""
         top_k = max(1, min(int(top_k), 20))
-        last_error: Exception | None = None
-
-        for backend in _BACKEND_ORDER.get(self.mode, ["http", "simulated"]):
-            try:
-                results = self._run_backend(
-                    backend, query, top_k, doc_type, equipment_type
-                )
-            except Exception as exc:  # 单个后端失败
-                logger.warning("RAG 后端 %s 检索失败：%s", backend, exc)
-                last_error = exc
-                if self.mode != "auto":
-                    raise
-                continue
-            if results:
-                return results
-            # 空结果：auto 继续尝试下一个后端；其它模式直接返回空
-            if self.mode != "auto":
-                return []
-
-        if last_error and self.mode not in {"auto"}:
-            raise last_error
-        return []
-
-    def _run_backend(
-        self,
-        backend: str,
-        query: str,
-        top_k: int,
-        doc_type: str | None,
-        equipment_type: str | None,
-    ) -> list[dict[str, Any]]:
-        if backend == "http":
-            return self._search_http(query, top_k, doc_type, equipment_type)
-        if backend == "simulated":
-            return self._search_simulated(query, top_k, doc_type, equipment_type)
-        raise ValueError(f"未知的 RAG 后端：{backend}")
-
-    # ------------------------------------------------------------ HTTP 后端
-    def _get_http_client(self) -> Any:
-        if self._http_client is None:
-            import httpx
-
-            self._http_client = httpx.Client(timeout=self.settings.rag_timeout)
-        return self._http_client
-
-    def _post_retrieve(self, payload: dict) -> dict:
-        client = self._get_http_client()
-        url = self.settings.rag_base_url.rstrip("/") + "/rag/retrieve"
-        attempts = self.settings.rag_retries + 1
-        last_error: Exception | None = None
-        for attempt in range(attempts):
-            try:
-                response = client.post(url, json=payload)
-                response.raise_for_status()
-                return response.json()
-            except Exception as exc:
-                last_error = exc
-                if attempt >= attempts - 1:
-                    raise
-        raise last_error if last_error else RuntimeError("RAG HTTP 调用失败")
-
-    def _search_http(
-        self, query: str, top_k: int, doc_type: str | None, equipment_type: str | None
-    ) -> list[dict[str, Any]]:
-        candidate_k = max(top_k, self.settings.rag_search_candidate_k)
-        payload = {
-            "query": query,
-            "top_k": candidate_k,
-            "use_rewrite": self.settings.rag_use_query_rewrite,
-            "use_rerank": True,
-        }
-        data = self._post_retrieve(payload)
-        return self._finalize_http(
-            data.get("results", []) or [], query, top_k, doc_type, equipment_type
-        )
-
-    def _finalize_http(
-        self,
-        items: list[dict],
-        query: str,
-        top_k: int,
-        doc_type: str | None,
-        equipment_type: str | None,
-    ) -> list[dict[str, Any]]:
-        query_equipment = self._equipment_of(query)
-        results: list[dict[str, Any]] = []
-        for item in items:
-            if not isinstance(item, dict):
-                continue
-            document_id = item.get("document_id", "") or ""
-            doc_id = item.get("doc_id") or self._doc_id_of(
-                document_id, item.get("chunk_id", "")
-            )
-            item_doc_type = item.get("doc_type") or self._doc_type_of(doc_id)
-            if doc_type and item_doc_type != doc_type:
-                continue
-
-            equipment_id = item.get("equipment_id") or self._equipment_of(
-                f"{document_id} {item.get('source', '')}"
-            )
-            if query_equipment and equipment_id and equipment_id != query_equipment:
-                continue
-            if equipment_type:
-                item_equip_type = self._equipment_type(equipment_id)
-                if item_equip_type is not None and item_equip_type != equipment_type:
-                    continue
-
-            rerank_score = item.get("rerank_score")
-            score = rerank_score if rerank_score is not None else item.get("score")
-            results.append(
-                {
-                    "doc_id": doc_id,
-                    "page": item.get("page"),
-                    "equipment_id": equipment_id,
-                    "doc_type": item_doc_type,
-                    "section": item.get("section", "") or "",
-                    "content": item.get("content", ""),
-                    "score": round(float(score), 4) if score is not None else None,
-                    "is_simulated": False,
-                }
-            )
-            if len(results) >= top_k:
-                break
-        return results
+        return self._search_simulated(query, top_k, doc_type, equipment_type)
 
     # ------------------------------------------------------------ 模拟后端
     def _sim_score(self, query: str, doc: dict[str, Any]) -> float:

@@ -2,12 +2,10 @@
 
 评测走工具层（与线上一致）：
 - 问题里同时出现设备编号与故障代码 → 调 lookup_fault_code（含防误召回约束）。
-- 否则 → 调 search_maintenance_docs（Hybrid + Reranker 的原始证据）。
+- 否则 → 调 search_maintenance_docs（本地模拟语料的原始证据）。
 
-默认模拟语料即可离线运行：
-    RAG_MODE=simulated python evaluation/run_eval.py
-评测真实 RAG（会调用 embedding 与 reranker）：
-    RAG_MODE=http python evaluation/run_eval.py
+离线运行（无网络）：
+    python evaluation/run_eval.py
 """
 
 import csv
