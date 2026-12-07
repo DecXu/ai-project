@@ -477,7 +477,6 @@ class RagService:
             "document_id": document_id,
             "source": metadata.get("source", ""),
             "page": metadata.get("page"),
-            "equipment_id": metadata.get("equipment_id"),
             "score": chunk.score,
             "content": chunk.content.strip(),
             "retrieval": chunk.retrieval,

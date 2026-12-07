@@ -8,7 +8,7 @@
 - auto      : 依次尝试 http → 模拟，任一层可用即返回。
 
 返回统一的证据结构：
-    {doc_id, page, equipment_id, doc_type, content, score, is_simulated}
+    {doc_id, page, doc_type, content, score, is_simulated}
 """
 
 import json
@@ -214,7 +214,6 @@ class RagClient:
                 {
                     "doc_id": doc_id,
                     "page": item.get("page"),
-                    "equipment_id": equipment_id,
                     "doc_type": item_doc_type,
                     "content": item.get("content", ""),
                     "score": round(float(score), 4) if score is not None else None,
@@ -280,7 +279,6 @@ class RagClient:
                 {
                     "doc_id": doc.get("doc_id", ""),
                     "page": doc.get("page"),
-                    "equipment_id": doc.get("equipment_id"),
                     "doc_type": doc.get("doc_type"),
                     "content": doc.get("content", ""),
                     "score": score,

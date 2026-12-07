@@ -8,7 +8,6 @@ class Evidence(BaseModel):
 
     doc_id: str
     page: int | None = None
-    equipment_id: str | None = None
     doc_type: str | None = None
     content: str
     score: float | None = None

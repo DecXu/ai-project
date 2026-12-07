@@ -12,24 +12,6 @@ class DocumentLoadError(RuntimeError):
     """PDF 无法读取时抛出，消息可直接返回给接口调用方。"""
 
 
-# 文档 ID (doc_id 前缀) 到设备编号的映射，用于在检索结果里带回 equipment_id。
-_DOCUMENT_EQUIPMENT_MAP: dict[str, str] = {
-    "FC-001": "VMC-01",
-    "OP-001": "VMC-01",
-    "MT-001": "VMC-01",
-    "SOP-M01": "VMC-01",
-    "SOP-M04": "VMC-01",
-    "FC-003": "AC-01",
-    "OP-003": "AC-01",
-    "MT-003": "AC-01",
-}
-
-
-def _equipment_id_of(document_id: str) -> str | None:
-    doc_id = document_id.split("_")[0] if document_id else ""
-    return _DOCUMENT_EQUIPMENT_MAP.get(doc_id)
-
-
 @dataclass(slots=True)
 class PageContent:
     content: str
@@ -37,18 +19,14 @@ class PageContent:
     page: int
     file_path: str
     document_id: str
-    equipment_id: str | None = None
 
     def to_metadata(self) -> dict:
-        metadata: dict = {
+        return {
             "document_id": self.document_id,
             "source": self.source,
             "page": self.page,
             "file_path": self.file_path,
         }
-        if self.equipment_id:
-            metadata["equipment_id"] = self.equipment_id
-        return metadata
 
 
 class DocumentLoader:
@@ -81,7 +59,6 @@ class DocumentLoader:
                 if pdf.needs_pass:
                     raise DocumentLoadError(f"PDF 已加密，无法解析：{path.name}")
                 document_id = path.stem
-                equipment_id = _equipment_id_of(document_id)
                 for page_index, page in enumerate(pdf):
                     text = page.get_text("text", sort=True)
                     if not text or not text.strip():
@@ -93,7 +70,6 @@ class DocumentLoader:
                             page=page_index + 1,
                             file_path=str(path),
                             document_id=document_id,
-                            equipment_id=equipment_id,
                         )
                     )
         except DocumentLoadError:

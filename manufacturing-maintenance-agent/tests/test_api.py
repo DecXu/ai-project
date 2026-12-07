@@ -17,7 +17,6 @@ class _FakeController:
             {
                 "doc_id": "FC-001",
                 "page": 1,
-                "equipment_id": "VMC-01",
                 "doc_type": "fault_code",
                 "content": "V101 主轴驱动过载报警",
                 "score": 0.9,

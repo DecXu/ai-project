@@ -161,7 +161,6 @@ class AgentController:
                 {
                     "doc_id": item.get("doc_id", ""),
                     "page": item.get("page"),
-                    "equipment_id": item.get("equipment_id"),
                     "doc_type": item.get("doc_type"),
                     "content": item.get("content", ""),
                     "score": item.get("score"),
