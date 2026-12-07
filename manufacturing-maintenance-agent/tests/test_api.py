@@ -19,7 +19,6 @@ class _FakeController:
                 "page": 1,
                 "equipment_id": "VMC-01",
                 "doc_type": "fault_code",
-                "section": "故障代码速查表",
                 "content": "V101 主轴驱动过载报警",
                 "score": 0.9,
                 "is_simulated": True,

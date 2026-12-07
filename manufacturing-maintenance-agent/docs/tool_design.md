@@ -32,7 +32,6 @@
       "page": 1,
       "equipment_id": "VMC-01",
       "doc_type": "fault_code",
-      "section": "故障代码速查表",
       "content": "匹配到的文档片段",
       "score": 0.92,
       "is_simulated": true

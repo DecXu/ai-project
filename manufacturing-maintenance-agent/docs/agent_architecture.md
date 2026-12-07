@@ -42,7 +42,7 @@ POST /api/agent/run {question}
 - **完整消息回填**：回填 assistant 消息必须整条 `model_dump`（含 `tool_calls`），否则下一轮会报
   `tool message must follow an assistant message with tool_calls`。
 - **步数上限**：`AGENT_MAX_STEPS` 防止模型反复调工具停不下来，超限返回兜底话术。
-- **证据收集（citations）**：从工具返回的 `results[]` 中抽取 `doc_id/page/equipment_id/doc_type/section/content/score/is_simulated`，去重后随响应返回，便于追溯与展示。
+- **证据收集（citations）**：从工具返回的 `results[]` 中抽取 `doc_id/page/equipment_id/doc_type/content/score/is_simulated`，去重后随响应返回，便于追溯与展示。
 - **安全后处理**：即便模型漏提安全事项，也会在回答后追加 LOTO / 验收提示。
 - **可注入**：`AgentController(settings, llm_client, executor, tool_specs)` 全部可注入，测试时用假 LLM 离线验证循环。
 

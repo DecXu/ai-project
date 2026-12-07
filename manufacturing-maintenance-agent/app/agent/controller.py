@@ -163,7 +163,6 @@ class AgentController:
                     "page": item.get("page"),
                     "equipment_id": item.get("equipment_id"),
                     "doc_type": item.get("doc_type"),
-                    "section": item.get("section"),
                     "content": item.get("content", ""),
                     "score": item.get("score"),
                     "is_simulated": bool(item.get("is_simulated", False)),

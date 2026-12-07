@@ -10,7 +10,6 @@ class Evidence(BaseModel):
     page: int | None = None
     equipment_id: str | None = None
     doc_type: str | None = None
-    section: str | None = None
     content: str
     score: float | None = None
     is_simulated: bool = False

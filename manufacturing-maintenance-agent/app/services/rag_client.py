@@ -8,9 +8,7 @@
 - auto      : 依次尝试 http → 模拟，任一层可用即返回。
 
 返回统一的证据结构：
-    {doc_id, page, equipment_id, doc_type, section, content, score, is_simulated}
-
-`section` 始终为空字符串，与远端 `/rag/retrieve` 接口返回格式保持一致（该接口不返回章节字段）。
+    {doc_id, page, equipment_id, doc_type, content, score, is_simulated}
 """
 
 import json
@@ -218,7 +216,6 @@ class RagClient:
                     "page": item.get("page"),
                     "equipment_id": equipment_id,
                     "doc_type": item_doc_type,
-                    "section": "",
                     "content": item.get("content", ""),
                     "score": round(float(score), 4) if score is not None else None,
                     "is_simulated": False,
@@ -285,7 +282,6 @@ class RagClient:
                     "page": doc.get("page"),
                     "equipment_id": doc.get("equipment_id"),
                     "doc_type": doc.get("doc_type"),
-                    "section": "",
                     "content": doc.get("content", ""),
                     "score": score,
                     "is_simulated": True,

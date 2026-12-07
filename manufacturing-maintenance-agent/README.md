@@ -111,7 +111,7 @@ curl -X POST http://127.0.0.1:8010/api/agent/run \
 `search_maintenance_docs` 返回：
 
 ```json
-{"results": [{"doc_id":"FC-001","page":1,"equipment_id":"VMC-01","doc_type":"fault_code","section":"故障代码速查表","content":"...","score":0.92,"is_simulated":true}]}
+{"results": [{"doc_id":"FC-001","page":1,"equipment_id":"VMC-01","doc_type":"fault_code","content":"...","score":0.92,"is_simulated":true}]}
 ```
 
 ## RAG 集成（services/rag_client.py）
