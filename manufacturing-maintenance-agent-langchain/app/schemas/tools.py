@@ -1,4 +1,6 @@
-from pydantic import BaseModel, Field, field_validator
+from typing import Literal
+
+from pydantic import BaseModel, Field
 
 
 class EquipmentArgs(BaseModel):
@@ -36,14 +38,6 @@ class TicketArgs(BaseModel):
     related_docs: list[str] = Field(
         default_factory=list, description="参考文档编号列表，例如 FC-001、MT-001"
     )
-    priority: str = Field(
+    priority: Literal["low", "medium", "high", "urgent"] = Field(
         default="medium", description="优先级：low / medium / high / urgent"
     )
-
-    @field_validator("priority")
-    @classmethod
-    def validate_priority(cls, value: str) -> str:
-        value = value.lower().strip()
-        if value not in {"low", "medium", "high", "urgent"}:
-            raise ValueError("priority 只能是 low / medium / high / urgent")
-        return value
