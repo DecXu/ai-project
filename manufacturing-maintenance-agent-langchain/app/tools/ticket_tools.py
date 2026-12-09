@@ -6,9 +6,10 @@ from typing import Any
 from langchain.tools import tool
 
 from ..config import get_settings
+from ..schemas.tools import TicketArgs
 
 
-@tool
+@tool(args_schema=TicketArgs)
 def create_maintenance_ticket_draft(
     equipment_id: str,
     title: str,

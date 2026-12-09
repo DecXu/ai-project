@@ -5,6 +5,7 @@ from typing import Any
 from langchain.tools import tool
 
 from ..config import get_settings
+from ..schemas.tools import EquipmentArgs
 
 
 def _registry() -> dict[str, dict[str, Any]]:
@@ -15,7 +16,7 @@ def _registry() -> dict[str, dict[str, Any]]:
         return {}
 
 
-@tool
+@tool(args_schema=EquipmentArgs)
 def get_equipment_profile(equipment_id: str) -> dict[str, Any]:
     """查询设备台账，包括设备名称、状态、常见故障码与关联文档。"""
     data = _registry()

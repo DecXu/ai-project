@@ -2,10 +2,11 @@ from typing import Any
 
 from langchain.tools import tool
 
+from ..schemas.tools import SearchArgs
 from ..services.rag_client import RagClient
 
 
-@tool
+@tool(args_schema=SearchArgs)
 def search_maintenance_docs(
     query: str,
     equipment_type: str | None = None,
