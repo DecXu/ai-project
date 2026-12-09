@@ -38,8 +38,8 @@ class Settings(BaseSettings):
     @classmethod
     def validate_rag_mode(cls, value: str) -> str:
         value = value.strip().lower()
-        if value not in {"auto", "http", "real", "simulated"}:
-            raise ValueError("RAG_MODE 只能是 auto / http / real / simulated")
+        if value not in {"auto", "http", "simulated"}:
+            raise ValueError("RAG_MODE 只能是 auto / http / simulated")
         return value
 
     @property

@@ -81,7 +81,6 @@ class RagClient:
         backends = {
             "http": [self._search_http],
             "simulated": [self._search_simulated],
-            "real": [self._search_http],
             "auto": [self._search_http, self._search_simulated],
         }.get(self.mode, [self._search_http, self._search_simulated])
 
