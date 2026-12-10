@@ -1,5 +1,7 @@
 """LangChain Agent：create_agent + @tool + message history + 中间件。"""
 
+import logging
+
 from langchain.agents import create_agent
 from langchain.agents.middleware import ModelCallLimitMiddleware
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -12,7 +14,10 @@ from ...tools.equipment_tools import get_equipment_profile
 from ...tools.fault_tools import lookup_fault_code
 from ...tools.knowledge_tools import search_maintenance_docs
 from ...tools.ticket_tools import create_maintenance_ticket_draft
+from .chains import build_summary_chain
 from .prompts import SYSTEM_PROMPT
+
+logger = logging.getLogger(__name__)
 
 TOOLS = [
     get_equipment_profile,
@@ -68,15 +73,6 @@ def run_turn(
     agent = build_agent(alias, max_steps)
     result = agent.invoke({"messages": messages})
     all_messages = result["messages"]
-    answer = next(
-        (
-            m.content
-            for m in reversed(all_messages)
-            if getattr(m, "type", "") == "ai" and m.content
-        ),
-        "未能生成回答",
-    )
-    answer, safety_notes = apply_safety_policy(question, str(answer))
     answer_message = next(
         (
             m
@@ -85,8 +81,24 @@ def run_turn(
         ),
         None,
     )
+    answer = answer_message.content if answer_message else "未能生成回答"
+    answer, safety_notes = apply_safety_policy(question, str(answer))
     if answer_message:
         answer_message.content = answer
+
+    # 结构化摘要（LCEL 链：问题 + 最终回答 -> 结论/证据/建议行动）
+    try:
+        summary_chain = build_summary_chain(alias=alias)
+        summary_result = summary_chain.invoke({"question": question, "answer": answer})
+        summary = (
+            summary_result.model_dump()
+            if hasattr(summary_result, "model_dump")
+            else summary_result
+        )
+    except Exception as exc:
+        logger.warning("结构化摘要生成失败：%s", exc)
+        summary = {"conclusion": answer, "evidence": [], "actions": []}
+
     persisted = [m for m in all_messages if not isinstance(m, SystemMessage)][-40:]
     sessions.save(session_id, persisted)
 
@@ -113,6 +125,7 @@ def run_turn(
     return {
         "session_id": session_id,
         "answer": answer,
+        "summary": summary,
         "citations": citations,
         "steps_used": sum(1 for m in all_messages if getattr(m, "type", "") == "tool"),
         "model": get_settings().resolve_model(alias)[1],

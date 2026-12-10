@@ -16,9 +16,16 @@ class Citation(BaseModel):
     is_simulated: bool = False
 
 
+class Summary(BaseModel):
+    conclusion: str = ""
+    evidence: list[str] = []
+    actions: list[str] = []
+
+
 class AgentResponse(BaseModel):
     session_id: str
     answer: str
+    summary: Summary | None = None
     citations: list[Citation] = []
     steps_used: int = 0
     model: str = ""
