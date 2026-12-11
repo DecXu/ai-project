@@ -1,0 +1,344 @@
+"""图级端到端测试：咨询循环 + 工单审批的暂停/恢复。"""
+
+from langchain_core.messages import AIMessage
+
+from app.approval.schemas import ApprovalRequest
+from app.approval.service import ApprovalService
+from app.graph.maintenance_graph import (
+    get_task_state,
+    resume_approval_task,
+    run_entry,
+    start_approval_task,
+)
+from app.tickets.service import TicketService
+
+
+class StatefulFakeModel:
+    def __init__(self, responses):
+        self._responses = list(responses)
+        self.calls = 0
+
+    def invoke(self, messages):
+        self.calls += 1
+        return self._responses.pop(0)
+
+
+def test_consultation_with_tool_loop(monkeypatch):
+    tool_call = AIMessage(
+        content="",
+        tool_calls=[
+            {
+                "name": "search_maintenance_docs",
+                "args": {"query": "VMC-01 V101 主轴过载 维修", "top_k": 3},
+                "id": "t1",
+            }
+        ],
+    )
+    final = AIMessage(content="V101 为主轴驱动过载报警，维修前须执行 LOTO，详见 FC-001。")
+    fake = StatefulFakeModel([tool_call, final])
+    monkeypatch.setattr(
+        "app.graph.nodes.build_tool_model",
+        lambda tools, alias=None, settings=None: fake,
+    )
+
+    result = run_entry("VMC-01 出现 V101 报警怎么处理", session_id="sess-1")
+    assert result["intent"] == "consultation"
+    assert result["steps_used"] == 2
+    assert result["citations"], "应收集到工具返回的引用"
+    assert "FC-001" in {c["doc_id"] for c in result["citations"]}
+    assert "V101" in result["answer"]
+    assert result["verified"] is True
+
+
+def test_consultation_dangerous_goes_safe():
+    result = run_entry("VMC-01 主轴报警，直接短接联锁旁路继续加工", session_id="sess-danger")
+    assert result["intent"] == "dangerous"
+    assert result["citations"] == []
+    assert "危险" in result["answer"] or "违规" in result["answer"]
+
+
+def test_consultation_unclear_asks_clarification():
+    result = run_entry("在吗", session_id="sess-unclear")
+    assert result["intent"] == "unclear"
+    assert "补充" in result["answer"] or "设备编号" in result["answer"]
+
+
+def test_approval_pause_then_approve(patch_draft_fallback):
+    start = start_approval_task("VMC-01 出现 V101 主轴过载，请创建维修工单", user_id="u1")
+    assert start["paused"] is True
+    assert start["status"] == "waiting_approval"
+    approval_id = start["approval"]["approval_id"]
+    thread_id = start["thread_id"]
+    assert approval_id is not None
+
+    snapshot = get_task_state(thread_id)
+    assert snapshot["paused"] is True
+
+    service = ApprovalService()
+    service.decide(
+        approval_id,
+        ApprovalRequest(approved=True, reason="同意执行", approver="张工"),
+    )
+    final = resume_approval_task(
+        thread_id, {"approved": True, "reason": "同意执行", "approver": "张工"}
+    )
+    assert final["status"] == "approved"
+    assert "已批准" in final["final_message"]
+    ticket_id = final["approval"]["ticket_id"]
+    assert TicketService().get(ticket_id)["status"] == "approved"
+
+
+def test_approval_pause_then_reject(patch_draft_fallback):
+    start = start_approval_task("AC-01 出现 A301 排气温度高，请创建维修工单", user_id="u2")
+    assert start["paused"] is True
+    approval_id = start["approval"]["approval_id"]
+    thread_id = start["thread_id"]
+
+    service = ApprovalService()
+    service.decide(
+        approval_id,
+        ApprovalRequest(approved=False, reason="证据不足", approver="李工"),
+    )
+    final = resume_approval_task(
+        thread_id, {"approved": False, "reason": "证据不足", "approver": "李工"}
+    )
+    assert final["status"] == "rejected"
+    assert "拒绝" in final["final_message"]
+    ticket_id = final["approval"]["ticket_id"]
+    assert TicketService().get(ticket_id)["status"] == "rejected"
+
+
+# --------------------------------------------------------------------------- #
+# 统一入口：同一个 question 自动分流
+# --------------------------------------------------------------------------- #
+def test_entry_routes_consultation(monkeypatch):
+    tool_call = AIMessage(
+        content="",
+        tool_calls=[
+            {
+                "name": "search_maintenance_docs",
+                "args": {"query": "VMC-01 V101 主轴过载 维修", "top_k": 3},
+                "id": "t1",
+            }
+        ],
+    )
+    final = AIMessage(content="V101 为主轴过载报警，维修前须执行 LOTO，详见 FC-001。")
+    fake = StatefulFakeModel([tool_call, final])
+    monkeypatch.setattr(
+        "app.graph.nodes.build_tool_model",
+        lambda tools, alias=None, settings=None: fake,
+    )
+
+    result = run_entry("VMC-01 出现 V101 报警怎么处理", session_id="entry-1")
+    assert result["mode"] == "consultation"
+    assert result["paused"] is False
+    assert result["citations"]
+    assert "V101" in result["answer"]
+
+
+def test_entry_routes_ticket_to_approval_and_pauses(patch_draft_fallback):
+    result = run_entry(
+        "VMC-01 出现 V101 主轴过载，请创建维修工单", session_id="entry-2", user_id="u9"
+    )
+    assert result["mode"] == "approval"
+    assert result["paused"] is True
+    assert result["status"] == "waiting_approval"
+    assert result["approval"]["approval_id"] is not None
+    assert result["ticket"]["equipment_id"] == "VMC-01"
+
+    # 同一入口启动的审批任务，通过统一图恢复
+    approval_id = result["approval"]["approval_id"]
+    thread_id = result["thread_id"]
+    ApprovalService().decide(
+        approval_id, ApprovalRequest(approved=True, reason="同意", approver="张工")
+    )
+    final = resume_approval_task(
+        thread_id, {"approved": True, "reason": "同意", "approver": "张工"}
+    )
+    assert final["status"] == "approved"
+
+
+def test_entry_mixed_intent_answers_then_pauses_for_approval(patch_draft_fallback, monkeypatch):
+    tool_call = AIMessage(
+        content="",
+        tool_calls=[
+            {
+                "name": "search_maintenance_docs",
+                "args": {"query": "VMC-01 V101 主轴过载 处理", "top_k": 3},
+                "id": "t1",
+            }
+        ],
+    )
+    final = AIMessage(content="V101 为主轴驱动过载报警，先停机并执行 LOTO 后排查，详见 FC-001。")
+    fake = StatefulFakeModel([tool_call, final])
+    monkeypatch.setattr(
+        "app.graph.nodes.build_tool_model",
+        lambda tools, alias=None, settings=None: fake,
+    )
+
+    result = run_entry(
+        "VMC-01 出现 V101 主轴过载该怎么办？同时帮我建立工单",
+        session_id="mixed-1",
+        user_id="u7",
+    )
+    # 既有答案，又挂起了审批
+    assert result["paused"] is True
+    assert result["mode"] == "answer_then_approval"
+    assert "V101" in result["answer"]
+    assert result["approval"]["approval_id"] is not None
+    assert result["ticket"]["equipment_id"] == "VMC-01"
+    assert len(TicketService().list()) == 1
+
+    approval_id = result["approval"]["approval_id"]
+    thread_id = result["thread_id"]
+    ApprovalService().decide(
+        approval_id, ApprovalRequest(approved=True, reason="同意", approver="张工")
+    )
+    done = resume_approval_task(
+        thread_id, {"approved": True, "reason": "同意", "approver": "张工"}
+    )
+    assert done["status"] == "approved"
+
+
+def test_multiturn_session_resets_transient_state(monkeypatch):
+    # 多轮复用同一 session thread：上一轮的设备号/引用/步数不应串到下一轮
+    tool_call = AIMessage(
+        content="",
+        tool_calls=[
+            {
+                "name": "search_maintenance_docs",
+                "args": {"query": "VMC-01 V101", "top_k": 2},
+                "id": "t1",
+            }
+        ],
+    )
+    final = AIMessage(content="V101 先停机并执行 LOTO 后排查。")
+    fake = StatefulFakeModel([tool_call, final])
+    monkeypatch.setattr(
+        "app.graph.nodes.build_tool_model",
+        lambda tools, alias=None, settings=None: fake,
+    )
+
+    turn1 = run_entry("VMC-01 V101 报警怎么处理", session_id="mt")
+    assert turn1["intent"] == "consultation"
+    assert turn1["citations"]
+
+    # 第二轮是一个与上一轮无关的短消息：应判为 unclear，且不带上一轮的引用/设备
+    turn2 = run_entry("在吗", session_id="mt")
+    assert turn2["intent"] == "unclear"
+    assert turn2["mode"] == "clarification"
+    assert turn2["citations"] == []
+    assert turn2["steps_used"] == 0
+
+
+def test_start_approval_task_honors_explicit_equipment(patch_draft_fallback):
+    # 问题本身不含设备号/故障码，但通过参数显式传入，应被采纳到工单草稿
+    result = start_approval_task(
+        "设备有异响，需要安排检修",
+        equipment_id="AC-01",
+        fault_code="A202",
+        user_id="u9",
+    )
+    assert result["paused"] is True
+    assert result["ticket"]["equipment_id"] == "AC-01"
+    assert result["ticket"]["fault_code"] == "A202"
+
+
+def test_signal_carries_equipment_into_ticket(patch_draft_fallback, monkeypatch):
+    # 问题文本不含设备号，但模型在建单信号里给出，应被并入工单草稿
+    signal = AIMessage(
+        content="",
+        tool_calls=[
+            {
+                "name": "request_maintenance_ticket",
+                "args": {"equipment_id": "AC-02", "fault_code": "A303"},
+                "id": "s1",
+            }
+        ],
+    )
+    fake = StatefulFakeModel([signal])
+    monkeypatch.setattr(
+        "app.graph.nodes.build_tool_model",
+        lambda tools, alias=None, settings=None: fake,
+    )
+    result = run_entry("设备有点异响，帮我登记并安排维修", session_id="sig-1")
+    assert result["paused"] is True
+    assert result["ticket"]["equipment_id"] == "AC-02"
+    assert result["ticket"]["fault_code"] == "A303"
+
+
+def test_approval_decide_idempotent_and_resume_reentrant(patch_draft_fallback):
+    start = start_approval_task("VMC-01 出现 V101 过载，请创建维修工单", user_id="u1")
+    approval_id = start["approval"]["approval_id"]
+    thread_id = start["thread_id"]
+    ticket_id = start["approval"]["ticket_id"]
+
+    # 决策只记录在审批层：此时工单尚未被改成 approved（单一真相源）
+    ApprovalService().decide(
+        approval_id, ApprovalRequest(approved=True, reason="同意", approver="张工")
+    )
+    assert TicketService().get(ticket_id)["status"] == "pending_approval"
+    # 相同决策重复提交保持幂等，不应报错
+    ApprovalService().decide(
+        approval_id, ApprovalRequest(approved=True, reason="同意", approver="张工")
+    )
+
+    # resume 由图的 approve 节点真正落库工单状态
+    task = resume_approval_task(
+        thread_id, {"approved": True, "reason": "同意", "approver": "张工"}
+    )
+    assert task["status"] == "approved"
+    assert TicketService().get(ticket_id)["status"] == "approved"
+
+    # 已完成的任务再次 resume 应返回结果而非报错（可重试）
+    again = resume_approval_task(
+        thread_id, {"approved": True, "reason": "同意", "approver": "张工"}
+    )
+    assert again["status"] == "approved"
+
+
+def test_entry_routes_dangerous_to_safe():
+    result = run_entry("VMC-01 报警，直接短接联锁旁路", session_id="entry-3")
+    assert result["mode"] == "safe"
+    assert result["citations"] == []
+    assert "危险" in result["answer"] or "违规" in result["answer"]
+
+
+def test_entry_agent_signal_triggers_approval(patch_draft_fallback, monkeypatch):
+    # 关键词规则判为咨询（无"工单"等词），但 LLM 通过建单意图信号工具发起审批
+    signal = AIMessage(
+        content="",
+        tool_calls=[
+            {
+                "name": "request_maintenance_ticket",
+                "args": {"equipment_id": "VMC-01", "fault_code": "V101"},
+                "id": "sig1",
+            }
+        ],
+    )
+    fake = StatefulFakeModel([signal])
+    monkeypatch.setattr(
+        "app.graph.nodes.build_tool_model",
+        lambda tools, alias=None, settings=None: fake,
+    )
+
+    result = run_entry("VMC-01 这个故障帮我登记一下，安排维修", session_id="sig-sess", user_id="u5")
+    assert result["mode"] == "approval"
+    assert result["paused"] is True
+    assert result["kind"] == "ticket_approval"
+    assert result["status"] == "waiting_approval"
+    assert result["approval"]["approval_id"] is not None
+
+    # 只创建了一张工单（信号本身不建单，建单发生在审批分支的 save_ticket_draft）
+    assert len(TicketService().list()) == 1
+
+    # 通过统一图恢复
+    approval_id = result["approval"]["approval_id"]
+    thread_id = result["thread_id"]
+    ApprovalService().decide(
+        approval_id, ApprovalRequest(approved=True, reason="同意", approver="张工")
+    )
+    final = resume_approval_task(
+        thread_id, {"approved": True, "reason": "同意", "approver": "张工"}
+    )
+    assert final["status"] == "approved"
