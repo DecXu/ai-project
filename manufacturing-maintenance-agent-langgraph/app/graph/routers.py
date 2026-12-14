@@ -1,43 +1,32 @@
 """条件路由函数：决定图在分支处走向哪个节点。
 
 路由函数只读状态、返回节点名，不产生副作用，因此可单独单元测试。
-"""
 
-from langgraph.graph import END
+与旧版相比：
+- 移除 ``route_entry`` / ``route_final``：不再"进门按意图预分流、答完再转审批"。
+- 新增 ``route_after_safety``：安全硬闸之后，危险直接拒绝，其余统一交给 Agent。
+- ``route_after_agent`` 成为唯一业务分流点：由 LLM 是否调用建单信号工具决定
+  走咨询结束还是进入审批分支。
+"""
 
 from . import state as st
 
 
-def route_entry(state: st.MaintenanceState) -> str:
-    """统一入口路由：咨询 / 审批 / 混合(先答疑再审批) / 安全 / 澄清。"""
+def route_after_safety(state: st.MaintenanceState) -> str:
+    """安全硬闸之后：危险/被拦截 -> 拒绝回答；否则进入 Agent 决策。"""
     if state.get("safety_blocked"):
         return st.ROUTE_SAFE_RESPONSE
-    intent = state.get("intent")
-    if intent == st.INTENT_DANGEROUS:
-        return st.ROUTE_SAFE_RESPONSE
-    if intent == st.INTENT_UNCLEAR:
-        return st.ROUTE_ASK_CLARIFICATION
-    if state.get("ticket_requested"):
-        # 混合意图：既有咨询("该怎么办")又要建单 -> 先到 agent 答疑，再由 verify_answer 转入审批
-        if state.get("wants_guidance"):
-            return st.ROUTE_AGENT
-        # 纯工单请求 -> 直接审批
-        return st.ROUTE_APPROVAL_ENTRY
     return st.ROUTE_AGENT
 
 
-def route_final(state: st.MaintenanceState) -> str:
-    """verify_answer 之后：混合意图先出了答案，再转入审批；否则正常结束。"""
-    if state.get("ticket_requested"):
-        return st.ROUTE_APPROVAL_ENTRY
-    return END
-
-
 def route_after_agent(state: st.MaintenanceState) -> str:
-    """agent 之后：建单信号 -> 审批分支；有工具调用 -> 执行工具；否则 -> 验证答案。
+    """Agent 之后（唯一业务分流点）：
 
-    若模型调用了建单意图信号工具 ``request_maintenance_ticket``，**不执行该工具**，
-    而是把控制权转入审批分支（检索→起草→保存→人工审批）。
+    - 调用建单意图信号工具 ``request_maintenance_ticket`` -> 进入审批分支
+      （先 apply_ticket_signal 合并参数，再检索→起草→保存→人工审批）；
+    - 另有工具调用 -> 执行只读检索工具，循环回 Agent；
+    - 达到最大步数 -> 直接验证答案；
+    - 否则（纯咨询，无工具调用）-> 验证答案，随后结束。
     """
     messages = state.get("messages") or []
     last = messages[-1] if messages else None

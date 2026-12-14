@@ -1,71 +1,70 @@
 # 路由设计
 
-路由函数集中在 `app/graph/routers.py`。它们**只读状态、返回目标节点名、无副作用**，因此可以脱离图单独做单元测试（见 `tests/test_routers.py`）。整张图用到四个路由函数：`route_entry` / `route_after_agent` / `route_final` / `route_after_approval`。
+路由函数集中在 `app/graph/routers.py`。它们**只读状态、返回目标节点名、无副作用**，因此可以脱离图单独做单元测试（见 `tests/test_routers.py`）。
 
-## route_entry（safety_gate 之后）
+> v2 起整张图只有**三个**路由函数：`route_after_safety` / `route_after_agent` / `route_after_approval`。
+> 旧的 `route_entry` / `route_final` 已移除——不再"进门按意图预分流、答完再转审批"。
 
-决定"咨询 / 审批 / 混合(先答疑再审批) / 安全 / 澄清"：
+## route_after_safety（safety_gate 之后）
+
+安全硬闸之后，只看安全标记，**不看意图**：
 
 | 条件 | 返回 |
 |---|---|
-| `safety_blocked == True` | `safe_response` |
-| `intent == dangerous` | `safe_response` |
-| `intent == unclear` | `ask_clarification` |
-| `ticket_requested == True` 且 `wants_guidance == True`（混合） | `agent`（先答疑） |
-| `ticket_requested == True`（纯工单） | `retrieve_maintenance_docs`（直接审批） |
+| `safety_blocked == True`（命中危险词，确定性拦截） | `safe_response` |
 | 其他 | `agent` |
 
-安全优先：命中危险词或危险意图直接进入安全边界回复，不进入模型循环。
+危险请求根本不会进入模型循环。这是安全红线，保持确定性。
 
-## route_after_agent（agent 之后）
+## route_after_agent（agent 之后）—— 唯一业务分流点
 
-决定"转审批 / 继续用工具 / 收尾"：
+由 LLM 的输出形态决定走咨询还是审批：
 
 | 条件 | 返回 |
 |---|---|
 | 最后一条消息调用了**建单信号**工具 `request_maintenance_ticket` | `apply_ticket_signal`（并入信号参数后转审批分支，**不执行**该工具） |
 | `steps_used >= max_steps` | `verify_answer`（强制收尾，防失控） |
 | 最后一条消息含其它 `tool_calls` | `tool_node` |
-| 否则 | `verify_answer` |
+| 否则（纯文本） | `verify_answer` |
 
-- **建单信号优先**：LLM 通过调用 `request_maintenance_ticket` 表达"用户想建单"，路由器拦截该调用并转入审批分支，既不执行工具，也不让它落库——审批闸门因此无法被绕过。
-- 同时承担**循环上限保护**：即便模型一直请求检索工具，也会在达到 `max_steps` 后强制进入验证节点。
-
-## route_final（verify_answer 之后）
-
-无论咨询回答是怎么产生的，收尾前再判一次"是否还要建单"：
-
-| 条件 | 返回 |
-|---|---|
-| `ticket_requested == True`（咨询+工单混合） | `retrieve_maintenance_docs`（带着已生成的 `answer` 去审批暂停） |
-| 否则 | `END` |
-
-这就是"一次请求同时返回答案 + 待审批工单"的落点。
+- **意图即输出**：模型调用建单信号工具就代表"用户想建单"；只输出文本就是咨询。路由器拦截该工具调用、不执行、不落库——审批闸门无法被绕过。
+- **建单信号优先于 `max_steps`**：即使步数已到上限，只要本轮调用了建单信号，仍会正确进入审批，而不是被误收尾。
+- 同时承担**循环上限保护**：模型一直请求检索工具时，达到 `max_steps` 后强制进入验证节点。
 
 ## route_after_approval（human_approval 之后）
-
-根据审批决策分支：
 
 | 条件 | 返回 |
 |---|---|
 | `approval_decision.approved == True` | `approve_ticket` |
 | 否则 | `reject_ticket` |
 
-两个分支最终都汇入 `finalize`，保证无论批准与否都有统一的收尾输出。
+两个分支最终都汇入 `finalize`，保证无论批准与否都有统一收尾输出。
 
 ## 在 builder 中注册
 
 ```python
 builder.add_conditional_edges(
     "safety_gate",
-    routers.route_entry,
+    routers.route_after_safety,
     {
-        ROUTE_ASK_CLARIFICATION: "ask_clarification",
         ROUTE_SAFE_RESPONSE: "safe_response",
         ROUTE_AGENT: "agent",
-        ROUTE_APPROVAL_ENTRY: "retrieve_maintenance_docs",
+    },
+)
+
+builder.add_conditional_edges(
+    "agent",
+    routers.route_after_agent,
+    {
+        ROUTE_TOOL_NODE: "tool_node",
+        ROUTE_VERIFY: "verify_answer",
+        ROUTE_APPROVAL_SIGNAL: "apply_ticket_signal",
     },
 )
 ```
 
-路由函数返回的字符串经第三个参数的映射找到真实节点名，这样路由常量与节点名解耦，便于重命名。条件边的映射必须覆盖路由函数的**全部**可能返回值（包括 `END`），否则运行时报错。
+路由函数返回的字符串经第三个参数的映射找到真实节点名，这样路由常量与节点名解耦，便于重命名。条件边的映射必须覆盖路由函数的**全部**可能返回值，否则运行时报错。
+
+## 一个 Agent 内的"混合意图"如何体现
+
+不再需要专门的 `route_final` 来判断"答完是否还要建单"。混合意图直接由模型在**同一条消息**里表达：既输出建议文本，又调用建单信号工具。`route_after_agent` 命中建单信号即转审批；`apply_ticket_signal` 会把同一条消息里的建议文本记入 `answer`，从而回包 `mode=answer_then_approval`。

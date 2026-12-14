@@ -46,8 +46,8 @@
 - 关键动作（创建/审批/拒绝）写审计日志，便于追溯。
 
 ### 3.7 混合意图：一次请求同时"要答案 + 要审批"
-- 不要只取其一。正确姿势：**先答疑产出 `answer`，再转到审批分支暂停**，一次返回"答案 + 待审批"。
-- 实现要点：`request_intake` 产出 `ticket_requested` / `wants_guidance` 两个标记；`route_entry` 对"纯工单"直接审批、对"咨询+工单"先到 agent；`verify_answer` 之后用 `route_final` 再判断是否转入审批。
+- 不要只取其一。正确姿势：由 **单 Agent 节点**在同一条消息里既输出建议文本、又调用建单信号工具；`route_after_agent` 命中信号即转审批，`apply_ticket_signal` 将该条消息里的建议文本记入 `answer`，一次返回"答案 + 待审批"（`mode=answer_then_approval`）。
+- 实现要点：意图不再由进门预分流决定，而是由 Agent 在运行期通过"文本 vs 信号工具"表达；安全闸（`safety_gate`）与循环上限（`max_steps`）保持确定性。
 
 ### 3.8 循环与上限
 - agent 工具循环要有 `max_steps` 上限保护，在路由里判断，超过就强制收尾。

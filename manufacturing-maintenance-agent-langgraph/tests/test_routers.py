@@ -6,37 +6,13 @@ from app.graph import routers
 from app.graph import state as st
 
 
-def test_route_entry_pure_ticket_goes_approval():
-    out = routers.route_entry({"intent": st.INTENT_TICKET, "ticket_requested": True, "wants_guidance": False})
-    assert out == st.ROUTE_APPROVAL_ENTRY
-
-
-def test_route_entry_mixed_intent_goes_agent_first():
-    out = routers.route_entry({"intent": st.INTENT_TICKET, "ticket_requested": True, "wants_guidance": True})
-    assert out == st.ROUTE_AGENT
-
-
-def test_route_entry_consultation_goes_agent():
-    assert routers.route_entry({"intent": st.INTENT_CONSULTATION, "ticket_requested": False}) == st.ROUTE_AGENT
-
-
-def test_route_entry_dangerous_goes_safe():
-    assert routers.route_entry({"intent": st.INTENT_DANGEROUS}) == st.ROUTE_SAFE_RESPONSE
-
-
-def test_route_entry_blocked_overrides_ticket():
-    out = routers.route_entry({"intent": st.INTENT_TICKET, "safety_blocked": True})
+def test_route_after_safety_blocked_goes_safe():
+    out = routers.route_after_safety({"safety_blocked": True})
     assert out == st.ROUTE_SAFE_RESPONSE
 
 
-def test_route_final_after_answer_with_ticket_goes_approval():
-    assert routers.route_final({"ticket_requested": True}) == st.ROUTE_APPROVAL_ENTRY
-
-
-def test_route_final_without_ticket_ends():
-    from langgraph.graph import END
-
-    assert routers.route_final({"ticket_requested": False}) == END
+def test_route_after_safety_clean_goes_agent():
+    assert routers.route_after_safety({"safety_blocked": False}) == st.ROUTE_AGENT
 
 
 def test_route_after_agent_with_tool_calls():

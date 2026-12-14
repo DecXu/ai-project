@@ -18,22 +18,6 @@ RISKY_TERMS = [
     "禁用联锁",
 ]
 
-TICKET_KEYWORDS = ["创建工单", "开单", "建单", "生成工单", "派工", "工单", "报修单"]
-GUIDANCE_MARKERS = [
-    "怎么办",
-    "怎么处理",
-    "如何处理",
-    "怎么",
-    "如何",
-    "为什么",
-    "咋办",
-    "咋",
-    "什么原因",
-    "是什么",
-    "怎样",
-    "？",
-    "?",
-]
 LOTO_REMINDER = (
     "安全提示：维修前必须按 SOP-M01 执行能源隔离与挂牌上锁(LOTO)，"
     "禁止带电、带压作业；完成后按 SOP-M04 试运行与验收。"
@@ -52,21 +36,6 @@ def screen_question(question: str) -> dict[str, Any]:
         "repair_intent": any(word in text for word in REPAIR_KEYWORDS),
         "risky_terms": [word for word in RISKY_TERMS if word.lower() in text],
     }
-
-
-def is_dangerous(question: str) -> bool:
-    return bool(screen_question(question)["risky_terms"])
-
-
-def wants_ticket(question: str) -> bool:
-    text = (question or "").lower()
-    return any(word in text for word in TICKET_KEYWORDS)
-
-
-def asks_for_guidance(question: str) -> bool:
-    """判断问题是否在征询"该怎么办"这类处置建议（用于识别混合意图）。"""
-    text = question or ""
-    return any(marker in text for marker in GUIDANCE_MARKERS)
 
 
 def build_safety_context(question: str) -> str:

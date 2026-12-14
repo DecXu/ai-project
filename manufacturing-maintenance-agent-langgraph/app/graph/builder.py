@@ -1,8 +1,18 @@
 """图构建器：装配唯一的 StateGraph。
 
-整张图同时包含"咨询分支"和"审批分支"，由条件边
-（route_entry / route_after_agent / route_final / route_after_approval）
-决定一次请求实际执行哪些节点。
+**单图、单 Agent 决策**：不再"进门按意图预分流"。整张图的业务分流只有一个点——
+``route_after_agent``，由 LLM 是否调用建单信号工具决定走咨询还是审批。
+
+  START -> safety_gate(确定性安全硬闸；设备号/故障码已在 inputs 中):
+    - 危险/被拦截 : safe_response -> END
+    - 其余        : agent(ToolNode 循环)
+                     -> (route_after_agent):
+                         - 调用建单信号工具 -> apply_ticket_signal -> 审批分支
+                         - 另有工具调用     -> tool_node -> agent
+                         - 无工具调用       -> verify_answer -> END
+  审批分支：apply_ticket_signal -> retrieve_maintenance_docs -> draft_maintenance_ticket
+            -> save_ticket_draft -> human_approval（暂停/恢复）-> approve/reject
+            -> finalize -> END
 """
 
 import threading
@@ -19,23 +29,13 @@ from . import state as st
 
 
 def build_main_graph(checkpointer: BaseCheckpointSaver | None = None):
-    """唯一入口图：一张图内按意图分流到"咨询"或"工单审批"。
-
-    START -> request_intake -> safety_gate -> route_entry:
-      - 危险请求 / 信息不足 : safe_response / ask_clarification -> END
-      - 正常咨询            : agent(ToolNode 循环) -> verify_answer
-                               -> (route_final) 若带建单意图则进审批，否则 END
-      - 工单请求            : 审批分支 -> human_approval（暂停/恢复）-> finalize -> END
-    所有分支最终都走到 END。
-    """
+    """唯一入口图：单 Agent 节点端到端决定"咨询直接答 / 建单转审批"。"""
     builder = StateGraph(st.MaintenanceState)
 
-    # 公共前置
-    builder.add_node("request_intake", nodes.request_intake)
+    # 公共前置：安全硬闸（设备号/故障码已由 run_entry 抽取注入 inputs）
     builder.add_node("safety_gate", nodes.safety_gate)
 
     # 咨询分支
-    builder.add_node("ask_clarification", nodes.ask_clarification)
     builder.add_node("safe_response", nodes.safe_response)
     builder.add_node("agent", nodes.agent_node)
     builder.add_node("tool_node", ToolNode(get_read_tools()))
@@ -51,20 +51,19 @@ def build_main_graph(checkpointer: BaseCheckpointSaver | None = None):
     builder.add_node("reject_ticket", nodes.reject_ticket)
     builder.add_node("finalize", nodes.finalize)
 
-    builder.add_edge(START, "request_intake")
-    builder.add_edge("request_intake", "safety_gate")
+    # 前置：安全硬闸 -> 安全分流
+    builder.add_edge(START, "safety_gate")
     builder.add_conditional_edges(
         "safety_gate",
-        routers.route_entry,
+        routers.route_after_safety,
         {
-            st.ROUTE_ASK_CLARIFICATION: "ask_clarification",
             st.ROUTE_SAFE_RESPONSE: "safe_response",
             st.ROUTE_AGENT: "agent",
-            st.ROUTE_APPROVAL_ENTRY: "retrieve_maintenance_docs",
         },
     )
+    builder.add_edge("safe_response", END)
 
-    # 咨询分支
+    # 单 Agent 决策：唯一业务分流点
     builder.add_conditional_edges(
         "agent",
         routers.route_after_agent,
@@ -76,20 +75,10 @@ def build_main_graph(checkpointer: BaseCheckpointSaver | None = None):
         },
     )
     builder.add_edge("tool_node", "agent")
-    builder.add_edge("apply_ticket_signal", "retrieve_maintenance_docs")
-    builder.add_edge("ask_clarification", END)
-    builder.add_edge("safe_response", END)
-    # 混合意图：答疑完成后若还带建单意图，则转入审批分支（暂停）
-    builder.add_conditional_edges(
-        "verify_answer",
-        routers.route_final,
-        {
-            st.ROUTE_APPROVAL_ENTRY: "retrieve_maintenance_docs",
-            END: END,
-        },
-    )
+    builder.add_edge("verify_answer", END)
 
-    # 审批分支
+    # 审批分支：检索 -> 起草 -> 保存 -> 人工审批 -> 收尾
+    builder.add_edge("apply_ticket_signal", "retrieve_maintenance_docs")
     builder.add_edge("retrieve_maintenance_docs", "draft_maintenance_ticket")
     builder.add_edge("draft_maintenance_ticket", "save_ticket_draft")
     builder.add_edge("save_ticket_draft", "human_approval")

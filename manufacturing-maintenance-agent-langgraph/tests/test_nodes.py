@@ -18,12 +18,6 @@ def test_safe_response_refuses_and_flags():
     assert "危险" in out["answer"] or "违规" in out["answer"]
 
 
-def test_ask_clarification_sets_answer():
-    out = nodes.ask_clarification({"question": "在吗"})
-    assert out["answer"]
-    assert out["clarification_question"]
-
-
 def test_verify_answer_collects_citations_and_appends_loto():
     msgs = [
         HumanMessage(content="VMC-01 V101 维修怎么处理"),

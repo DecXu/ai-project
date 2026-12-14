@@ -1,5 +1,7 @@
 # Week 11 小结：从 Agent 到"有状态任务系统"
 
+> ⚠️ 本文为 v1 架构的历史小结。后续做了 v2 重构（单 Agent 端到端决策 + 对话连续性/现场地址分离），文中 `route_entry` / `route_final` / `ask_clarification` / 确定性意图分类等已被移除。最新架构见 [`graph_architecture.md`](graph_architecture.md) 与 [`single_agent_intent_refactor.md`](single_agent_intent_refactor.md)。
+
 ## 本周目标
 
 在上一版基于 LangChain `create_agent` 的维修助手基础上：

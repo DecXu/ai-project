@@ -64,10 +64,10 @@ def request_maintenance_ticket(
 
 
 def read_tools() -> list:
-    """MCP 后端的只读检索工具集合（与原生 READ_TOOLS 对应）。"""
+    """MCP 后端的只读检索工具集合（与 registry.get_read_tools 的原生实现对应）。"""
     return [get_equipment_profile, lookup_fault_code, search_maintenance_docs]
 
 
 def ticket_signal_tool():
-    """MCP 后端的建单意图信号工具（与原生 TICKET_SIGNAL_TOOL 对应）。"""
+    """MCP 后端的建单意图信号工具（与 registry.get_ticket_signal_tool 的原生实现对应）。"""
     return request_maintenance_ticket

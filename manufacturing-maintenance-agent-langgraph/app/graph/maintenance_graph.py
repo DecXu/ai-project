@@ -1,24 +1,28 @@
 """维护任务编排入口。
 
-对外提供**统一入口** ``run_entry``：同一个问题先做意图判断，再自动分流到
-咨询分支或工单审批分支。另提供 ``resume_approval_task``（恢复审批）、
-``get_task_state``（查询现场）等便捷函数。
+对外提供**统一入口** ``run_entry``：不再"进门前预览意图"，而是把问题直接交给
+图里的单 Agent 节点，由 LLM 在运行期决定"咨询直接答 / 建单转审批"。
+另提供 ``resume_approval_task``（恢复审批）、``get_task_state``（查询现场）。
 
-所有入口都使用同一张 ``build_main_graph``（超集状态 MaintenanceState），
-启动/恢复共用同一张图，保证 Checkpointer 现场一致。
+职责分离（本模块的核心约定）：
+- **现场地址 = thread_id**：由 Checkpointer 管理，**每一次请求独立一条 thread**，
+  只负责"保存 / 暂停 / 恢复这一次执行"，绝不跨请求复用；
+- **对话连续性 = session 记忆**：由 ``SessionMemoryService`` 按 ``session_id`` 维护
+  一条轻量问答 transcript，进门时显式拼进输入消息。二者彻底解耦，因此既不需要
+  "预览意图选 thread"，也不存在"暂停态污染下一次请求"的问题。
 """
 
 import logging
 import uuid
 from typing import Any
 
-from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langgraph.types import Command
 
 from ..config import get_settings
 from ..safety.rules import build_safety_context
+from ..services.memory_service import SessionMemoryService
 from ..services.session_service import (
-    STATUS_CLARIFICATION,
     STATUS_COMPLETED,
     STATUS_FAILED,
     STATUS_REJECTED,
@@ -46,20 +50,24 @@ def _model_id(alias: str | None) -> str:
         return settings.resolve_model(None)[1]
 
 
-def _messages_for(config: dict, question: str, graph) -> list[Any]:
-    """首轮注入系统提示，之后复用 Checkpointer 中的历史消息。"""
-    prior = graph.get_state(config).values.get("messages") or []
-    if prior:
-        return [HumanMessage(content=question)]
+def _build_messages(session_id: str, question: str) -> list[Any]:
+    """用"每轮现建 system + 按 session 搬运的历史 transcript + 本轮提问"拼接输入。
+
+    system 提示每轮重新生成（含本轮问题的安全上下文），因此不会用到旧轮次里过期
+    的安全提示；历史只回放"问/答"文本，不含工具调用，避免悬空 tool_calls。
+    """
+    transcript = SessionMemoryService().get_transcript(session_id)
     safety_context = build_safety_context(question)
     system = SYSTEM_PROMPT + (f"\n\n{safety_context}" if safety_context else "")
-    return [SystemMessage(content=system), HumanMessage(content=question)]
 
-
-def _preview_intent(question: str) -> str:
-    equipment_id, fault_code = nodes.extract_equipment_and_fault(question)
-    intent, _ = nodes.classify_intent(question, equipment_id, fault_code)
-    return intent
+    messages: list[Any] = [SystemMessage(content=system)]
+    for turn in transcript:
+        if turn.get("role") == "assistant":
+            messages.append(AIMessage(content=turn["content"]))
+        else:
+            messages.append(HumanMessage(content=turn["content"]))
+    messages.append(HumanMessage(content=question))
+    return messages
 
 
 def _unified_response(
@@ -101,7 +109,7 @@ def _unified_response(
 
 
 # --------------------------------------------------------------------------- #
-# 统一入口：一个问题 -> 自动分流（咨询 / 审批 / 安全 / 澄清）
+# 统一入口：一个问题 -> 单 Agent 端到端决策（咨询直接答 / 建单转审批 / 安全拒绝）
 # --------------------------------------------------------------------------- #
 def run_entry(
     question: str,
@@ -112,36 +120,29 @@ def run_entry(
     thread_id: str | None = None,
 ) -> dict[str, Any]:
     settings = get_settings()
-    # 意图分类的单一来源是 nodes.classify_intent；这里只为"进图前"决定 thread/kind
-    # 先做一次预览（进入图后 request_intake 会基于 state 再做一次，二者规则一致）。
-    intent_preview = _preview_intent(question)
-    is_ticket = intent_preview == st.INTENT_TICKET
-
-    # 审批（含混合意图的审批段）一律用独立 task thread：
-    # 纯咨询复用 session 作为 thread（多轮累积）；而需要 interrupt 暂停的任务若落在
-    # session thread 上，后续同 session 的新请求会撞上"已暂停"的现场，反而出错。
-    thread_id = thread_id or (
-        f"task-{uuid.uuid4().hex[:12]}" if is_ticket else session_id
-    )
-    kind = "ticket_approval" if is_ticket else "consultation"
-
-    # 从当前问题抽取（不要沿用上一轮留在状态里的旧值）
-    eq, fc = nodes.extract_equipment_and_fault(question)
 
     graph = get_main_graph()
+
+    # 现场地址：每条请求一条独立 thread（与意图、与历史都无关）。
+    # 调用方若要继续/恢复某一具体现场，可显式传入 thread_id。
+    thread_id = thread_id or f"task-{uuid.uuid4().hex[:12]}"
     config = _config(thread_id)
+
+    # 从当前问题抽取设备号/故障码（不沿用上一轮留下的旧值）
+    eq, fc = nodes.extract_equipment_and_fault(question)
 
     sessions = SessionService()
     if sessions.get(thread_id) is None:
+        # kind 暂按 consultation 登记，结束后再按真实结果回填
         sessions.create(
             thread_id,
-            kind=kind,
+            kind="consultation",
             question=question,
             equipment_id=eq,
             fault_code=fc,
             user_id=user_id,
         )
-    sessions.update(thread_id, status=STATUS_RUNNING, question=question, kind=kind)
+    sessions.update(thread_id, status=STATUS_RUNNING, question=question)
 
     inputs: dict[str, Any] = {
         "question": question,
@@ -150,10 +151,9 @@ def run_entry(
         "user_id": user_id,
         "model": alias,
         "max_steps": max_steps or settings.agent_max_steps,
-        # 统一入口允许 agent 通过建单意图信号工具，把控制权交回审批分支
+        # 统一入口始终绑定建单意图信号工具，让 LLM 能直接发起审批
         "ticket_signal_enabled": True,
-        # 每轮重置"派生 / 临时"字段：多轮复用同一 thread 时避免上一轮的值串味
-        # （equipment_id/fault_code 用本轮问题重新抽取，避免旧设备号污染意图判断）
+        # 每轮重置"派生 / 临时"字段
         "equipment_id": eq,
         "fault_code": fc,
         "intent": None,
@@ -165,9 +165,10 @@ def run_entry(
         "safety_blocked": False,
         "safety_notes": [],
         "retrieved_docs": [],
+        "ticket_requested": False,
+        # 对话连续性：由 session transcript 显式搬运，不依赖 thread 复用
+        "messages": _build_messages(session_id, question),
     }
-    # 始终准备对话消息：混合意图（先答疑再审批）与多轮咨询都需要 agent 参与
-    inputs["messages"] = _messages_for(config, question, graph)
 
     try:
         graph.invoke(inputs, config)
@@ -181,7 +182,7 @@ def run_entry(
     state = dict(snapshot.values) if snapshot and snapshot.values else {}
 
     if paused:
-        # 命中审批（无论来自关键词分流还是 agent 的建单意图信号），统一按审批任务登记
+        # 命中审批（由 LLM 调用建单信号工具触发），统一按审批任务登记
         kind = "ticket_approval"
         sessions.update(
             thread_id,
@@ -193,15 +194,19 @@ def run_entry(
         # 混合意图：已经产出了咨询答案，再挂起等审批 -> 用更明确的 mode 表达
         mode = "answer_then_approval" if state.get("answer") else "approval"
         status = STATUS_WAITING_APPROVAL
+        # 生成式的混合意图答案也回填进会话记忆，便于后续多轮追问
+        if state.get("answer"):
+            SessionMemoryService().append_turn(session_id, question, state["answer"])
     else:
+        kind = "consultation"
         block = state.get("safety_blocked") or state.get("intent") == st.INTENT_DANGEROUS
-        if state.get("intent") == st.INTENT_UNCLEAR:
-            mode, status = "clarification", STATUS_CLARIFICATION
-        elif block:
+        if block:
             mode, status = "safe", STATUS_COMPLETED
         else:
             mode, status = "consultation", STATUS_COMPLETED
-        sessions.update(thread_id, status=status)
+        sessions.update(thread_id, status=status, kind=kind)
+        # 把本轮问答写入 session 记忆，形成多轮连续性
+        SessionMemoryService().append_turn(session_id, question, state.get("answer", ""))
 
     return _unified_response(
         session_id=session_id,

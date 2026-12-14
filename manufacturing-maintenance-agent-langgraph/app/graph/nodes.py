@@ -1,10 +1,16 @@
 """图节点实现（单图：咨询分支 + 审批分支共用）。
 
-咨询分支：request_intake / safety_gate / ask_clarification / safe_response / agent / verify_answer
-审批分支：retrieve_maintenance_docs / draft_maintenance_ticket / save_ticket_draft /
-         human_approval / approve_ticket / reject_ticket / finalize
+咨询分支：safety_gate -> agent(ToolNode 循环) -> verify_answer -> END
+审批分支：safety_gate -> agent -> apply_ticket_signal ->
+          retrieve_maintenance_docs -> draft_maintenance_ticket ->
+          save_ticket_draft -> human_approval (暂停/恢复) ->
+          approve/reject -> finalize -> END
 
-节点只返回"需要更新的字段"，遵循 LangGraph 的部分更新约定。
+核心变更：
+- 意图不再在图外预览，也不再由确定性规则预判；Agent 节点根据 system prompt
+  一次性决定：直接给出咨询建议，还是调用 request_maintenance_ticket 进入审批。
+- 安全拦截（safety_gate）仍保留确定性硬闸，危险词直接拒绝，绝不交给模型。
+- 设备号/故障码由入口 run_entry 抽取并注入 inputs；图从 START 直接进入 safety_gate。
 """
 
 import json
@@ -21,32 +27,17 @@ from ..services.model_factory import build_structured_model, build_tool_model
 from ..services.rag_client import RagClient
 from ..tickets.schemas import TicketDraft
 from ..tickets.service import TicketService
-from ..tools.equipment_tools import get_equipment_profile
-from ..tools.fault_tools import lookup_fault_code
-from ..tools.knowledge_tools import search_maintenance_docs
 from ..tools.registry import get_read_tools, get_ticket_signal_tool
-from ..tools.ticket_tools import request_maintenance_ticket
 from . import state as st
 
 logger = logging.getLogger(__name__)
 
-# 可被 ToolNode 真正执行的只读检索工具（原生实现，保留向后兼容引用；
-# 实际绑定集合由 tools_backend 开关在运行时决定，见 tools/registry.py）
-READ_TOOLS = [
-    get_equipment_profile,
-    lookup_fault_code,
-    search_maintenance_docs,
-]
-
-# 建单意图信号工具（原生实现，保留向后兼容引用）
-TICKET_SIGNAL_TOOL = request_maintenance_ticket
-
 
 def agent_tools(enable_ticket_signal: bool = False) -> list:
-    """返回绑定给 agent 的工具集合（按 TOOL_BACKEND 选择原生 / MCP 实现）。
+    """返回绑定给 agent 的工具集合。
 
-    统一入口（enable_ticket_signal=True）额外绑定建单意图信号工具，
-    使 LLM 能在对话中识别"用户想建单"并把控制权交回图的审批分支。
+    统一入口始终绑定建单意图信号工具，使 LLM 能在对话中直接把控制权
+    交回图的审批分支。
     """
     tools = list(get_read_tools())
     if enable_ticket_signal:
@@ -54,19 +45,28 @@ def agent_tools(enable_ticket_signal: bool = False) -> list:
     return tools
 
 SYSTEM_PROMPT = """你是制造业设备维修助手，服务车间设备工程师与维修班组。
-真实设备、报警、维修步骤与文档信息必须通过工具查询，不得凭记忆编造。
-引用资料需包含文档编号与页码。工具没有找到依据时，明确说明未找到，不要臆测。
-涉及维修时必须提醒先执行能源隔离与挂牌上锁（LOTO），禁止带电、带压作业；
-维修后按 SOP-M04 试运行、验收与交接。严禁建议旁路或短接安全联锁、屏蔽报警。
-当用户明确要求创建/发起维修工单时，调用 request_maintenance_ticket 登记建单意图
-（该工具不会直接建单，系统会转入检索→起草→人工审批流程）。使用中文，先给结论，再给依据和必要步骤。"""
 
-CLARIFICATION_TEMPLATE = (
-    "为了准确判断，请补充以下信息：\n"
-    "- 设备编号（例如 VMC-01 / AC-01 / IMM-01）；\n"
-    "- 报警或故障代码（例如 V101）；\n"
-    "- 具体现象（异常声音、温度、压力、停机等）。"
-)
+【安全红线（系统已预检，你不必重复判断，但输出必须遵守）】
+- 涉及带电、带压作业、旁路安全联锁、屏蔽报警、拆解安全装置等危险操作，
+  禁止给出任何操作步骤。
+
+【业务出口——二选一，不要混在一起】
+1. 用户只问“怎么修”“故障原因”等咨询：
+   直接给出维修建议（故障可能原因、检查步骤、LOTO 提醒、SOP-M04 试运行要求），
+   然后结束对话。
+2. 用户明确要求“建单”“派工”“创建工单”等：
+   调用 request_maintenance_ticket 工具登记建单意图。系统会转入
+   “检索资料 → 起草工单 → 人工审批”的正式流程，由审批通过后才真正建单。
+   你不需要在同一轮里给出维修建议。
+
+【原则】
+- 每个用户请求只选一个出口：要么咨询建议，要么建单。
+- 若用户既要建议又要建单，可在同一条消息里先给建议文本，再调用建单工具；
+  系统会在保留你的建议的同时进入审批暂停。
+- 不确定时，优先当咨询处理并提示用户如需建单可明确告知。
+- 使用中文，先给结论，再给依据和必要步骤，引用文档编号与页码。
+- 真实设备、报警、维修步骤与文档信息必须通过工具查询，不得凭记忆编造。
+"""
 
 _EQUIPMENT_RE = re.compile(r"\b([A-Z]{2,5}-\d{2,4})\b")
 _FAULT_RE = re.compile(r"\b([A-Z]\d{3})\b")
@@ -82,25 +82,6 @@ def extract_equipment_and_fault(question: str) -> tuple[str | None, str | None]:
     equipment_id = eq_match.group(1) if eq_match else None
     fault_code = fault_match.group(1) if fault_match else None
     return equipment_id, fault_code
-
-
-def classify_intent(
-    question: str, equipment_id: str | None, fault_code: str | None
-) -> tuple[str, bool]:
-    """确定性意图分类：危险 > 工单 > 咨询 > 信息不足。"""
-    info = safety.screen_question(question)
-    repair_intent = info["repair_intent"]
-    if info["risky_terms"]:
-        return st.INTENT_DANGEROUS, repair_intent
-    if safety.wants_ticket(question):
-        return st.INTENT_TICKET, repair_intent
-    stripped = (question or "").strip()
-    if repair_intent or equipment_id or fault_code:
-        return st.INTENT_CONSULTATION, repair_intent
-    if len(stripped) < 6:
-        return st.INTENT_UNCLEAR, repair_intent
-    # 普通提问但未命中关键词，仍按咨询处理，交给模型判断
-    return st.INTENT_CONSULTATION, repair_intent
 
 
 def _coerce_text(content: Any) -> str:
@@ -126,50 +107,28 @@ def _json_dict(content: Any) -> dict[str, Any]:
 
 
 # --------------------------------------------------------------------------- #
-# 共享：intake / safety_gate
+# 共享：safety_gate
 # --------------------------------------------------------------------------- #
-def request_intake(state: dict) -> dict:
-    question = state.get("question", "")
-    extracted_eq, extracted_fc = extract_equipment_and_fault(question)
-    equipment_id = state.get("equipment_id") or extracted_eq
-    fault_code = state.get("fault_code") or extracted_fc
-    intent, repair_intent = classify_intent(question, equipment_id, fault_code)
-    ticket_requested = safety.wants_ticket(question)
-    wants_guidance = safety.asks_for_guidance(question)
-    return {
-        "intent": intent,
-        "equipment_id": equipment_id,
-        "fault_code": fault_code,
-        "repair_intent": repair_intent,
-        "ticket_requested": ticket_requested,
-        "wants_guidance": wants_guidance,
-    }
-
-
 def safety_gate(state: dict) -> dict:
+    """确定性安全硬闸：危险词直接拦截，绝不交给模型。"""
     question = state.get("question", "")
     info = safety.screen_question(question)
     flags = list(info["risky_terms"])
-    blocked = bool(flags) or state.get("intent") == st.INTENT_DANGEROUS
+    blocked = bool(flags)
+    intent = st.INTENT_DANGEROUS if blocked else None
     context = safety.build_safety_context(question)
     notes = [context] if context else []
     return {
         "safety_flags": flags,
         "safety_blocked": blocked,
         "safety_notes": notes,
+        "intent": intent,
     }
 
 
 # --------------------------------------------------------------------------- #
 # 咨询图节点
 # --------------------------------------------------------------------------- #
-def ask_clarification(state: dict) -> dict:
-    return {
-        "clarification_question": CLARIFICATION_TEMPLATE,
-        "answer": CLARIFICATION_TEMPLATE,
-    }
-
-
 def safe_response(state: dict) -> dict:
     flags = state.get("safety_flags") or []
     message = safety.RISKY_REFUSAL
@@ -191,10 +150,18 @@ def verify_answer(state: dict) -> dict:
     messages = state.get("messages") or []
     question = state.get("question", "")
 
+    # 只聚焦本轮（最后一条人类消息之后）的消息：多轮历史是通过 session transcript
+    # 显式拼进 messages 的，这里按"最后一条人类消息"切分，避免上一轮的答案/引用串味。
+    last_human_idx = next(
+        (i for i, m in reversed(list(enumerate(messages))) if getattr(m, "type", "") == "human"),
+        -1,
+    )
+    this_turn_messages = messages[last_human_idx + 1:] if last_human_idx >= 0 else messages
+
     answer_message = next(
         (
             m
-            for m in reversed(messages)
+            for m in reversed(this_turn_messages)
             if getattr(m, "type", "") == "ai"
             and not getattr(m, "tool_calls", None)
             and _coerce_text(getattr(m, "content", ""))
@@ -205,7 +172,7 @@ def verify_answer(state: dict) -> dict:
 
     citations: list[dict[str, Any]] = []
     seen: set[tuple] = set()
-    for message in messages:
+    for message in this_turn_messages:
         if getattr(message, "type", "") != "tool":
             continue
         payload = _json_dict(message.content)
@@ -225,14 +192,18 @@ def verify_answer(state: dict) -> dict:
 
     answer, policy_notes = safety.apply_safety_policy(question, answer)
     notes = list(state.get("safety_notes") or []) + policy_notes
-    verified = bool(citations) or state.get("intent") in {
-        st.INTENT_UNCLEAR,
-        st.INTENT_DANGEROUS,
-    }
+
+    # 意图在此处兜底：未被安全拦截、也未进入审批的，按咨询记录
+    intent = state.get("intent")
+    if not intent:
+        intent = st.INTENT_CONSULTATION
+
+    verified = bool(citations)
     return {
         "answer": answer,
         "citations": citations,
         "verified": verified,
+        "intent": intent,
         "safety_notes": notes,
     }
 
@@ -241,13 +212,21 @@ def verify_answer(state: dict) -> dict:
 # 审批图节点
 # --------------------------------------------------------------------------- #
 def apply_ticket_signal(state: dict) -> dict:
-    """把模型在"建单意图信号"里携带的设备号/故障码并入状态。
+    """把模型在"建单意图信号"里携带的设备号/故障码并入状态，并标记为工单意图。
 
     智能体不会执行该工具，只把参数透传到这里，供后续检索/起草使用。
     """
     messages = state.get("messages") or []
     last = messages[-1] if messages else None
-    updates: dict[str, Any] = {}
+    updates: dict[str, Any] = {
+        "intent": st.INTENT_TICKET,
+        "ticket_requested": True,
+    }
+    # 混合意图：若这条 AI 消息同时给出了咨询文本，记录下来，便于回包区分
+    # "answer_then_approval"（先答疑再挂审批）。
+    text = _coerce_text(getattr(last, "content", "")) if last is not None else ""
+    if text:
+        updates["answer"] = text
     for call in getattr(last, "tool_calls", None) or []:
         if call.get("name") != st.TICKET_SIGNAL_TOOL_NAME:
             continue

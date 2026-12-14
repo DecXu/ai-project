@@ -8,6 +8,7 @@ from ..config import get_settings
 from ..graph.maintenance_graph import run_entry
 from ..persistence.checkpointer import get_checkpointer
 from ..schemas.maintenance import AgentRequest, AgentResponse, HealthResponse
+from ..services.memory_service import SessionMemoryService
 from ..services.session_service import SessionService
 
 router = APIRouter(prefix="/api", tags=["agent"])
@@ -30,12 +31,16 @@ def run_agent(payload: AgentRequest) -> dict[str, Any]:
 
 @router.delete("/agent/sessions/{session_id}")
 def clear_session(session_id: str) -> dict[str, Any]:
-    deleted = SessionService().delete(session_id)
+    deleted_task = SessionService().delete(session_id)
+    deleted_memory = SessionMemoryService().clear(session_id)
     try:
         get_checkpointer().delete_thread(session_id)
     except Exception:  # noqa: BLE001
         pass
-    return {"session_id": session_id, "deleted": deleted}
+    return {
+        "session_id": session_id,
+        "deleted": deleted_task or deleted_memory,
+    }
 
 
 @router.get("/health", response_model=HealthResponse)

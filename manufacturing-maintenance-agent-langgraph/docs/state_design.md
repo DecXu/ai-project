@@ -11,10 +11,10 @@
 | `user_id` | str | 调用者 |
 | `model` / `max_steps` | str \| int | 模型别名与最大推理步数 |
 | `ticket_signal_enabled` | bool | 是否给 agent 绑定建单意图信号工具 |
-| `intent` | str | `consultation` / `ticket_request` / `dangerous` / `unclear` |
+| `intent` | str | `consultation` / `ticket_request` / `dangerous`（**运行期由节点写入**：safety_gate 写 dangerous、verify_answer 兜底 consultation、apply_ticket_signal 写 ticket_request；不再进门预览） |
 | `equipment_id` / `fault_code` | str \| None | intake 抽取的设备号与故障码 |
 | `repair_intent` | bool | 是否维修类问题 |
-| `ticket_requested` / `wants_guidance` | bool | 是否要建单 / 是否在征询处理建议（用于识别混合意图） |
+| `ticket_requested` | bool | 是否含建单意图（由 `apply_ticket_signal` 在命中建单信号时置位） |
 | `safety_flags` / `safety_blocked` / `safety_notes` | list / bool / list | 安全筛查结果 |
 | `messages` | `Annotated[list[AnyMessage], add_messages]` | 对话消息，**带归约器** |
 | `steps_used` | int | 模型调用次数（步数控制） |
@@ -32,7 +32,7 @@
 
 ### 为什么 `messages` 用 `add_messages`
 
-LangGraph 默认对同名字段做**覆盖**。`messages` 通过 `add_messages` 归约器实现**追加**语义：每次 `invoke` 传入的新消息会合并进已有列表，配合 Checkpointer 即可在同一 `thread_id` 上累积多轮历史。系统消息只在首轮注入（见 `maintenance_graph._messages_for`）。
+LangGraph 默认对同名字段做**覆盖**。`messages` 通过 `add_messages` 归约器实现**追加**语义：单次 `invoke` 时，外部传入的新消息会合并进该 thread 已有的列表。因为每条请求都开独立 thread，跨轮的连续性不靠 Checkpointer 累积，而是由 `SessionMemoryService` 按 `session_id` 维护的 transcript——`run_entry` 每轮都现建 `system`（带本轮安全上下文）、回放历史问答、再拼本轮提问。系统提示不是"只在首轮注入"，而是每轮按当前问题重新生成。
 
 ## 状态可序列化原则
 

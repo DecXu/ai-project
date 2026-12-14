@@ -27,18 +27,16 @@
 
 | 节点 | 职责 | 主要输出字段 |
 |---|---|---|
-| `request_intake` | 正则抽取设备号/故障码，确定性意图分类 | `intent`、`equipment_id`、`fault_code`、`repair_intent` |
-| `safety_gate` | 危险词筛查、维修意图判定 | `safety_flags`、`safety_blocked`、`safety_notes` |
-| `ask_clarification` | 生成补充问题 | `answer`、`clarification_question` |
+| `safety_gate` | 危险词筛查（确定性）；命中即写 `intent=dangerous` | `safety_flags`、`safety_blocked`、`safety_notes`、`intent` |
 | `safe_response` | 安全边界回复 | `answer`、`safety_blocked` |
-| `agent` | 绑定工具的模型调用，产生 `AIMessage` | `messages`、`steps_used` |
-| `verify_answer` | 汇总引用、套用安全兜底、标记是否验证 | `answer`、`citations`、`verified` |
+| `agent` | 绑定工具的模型调用，产生 `AIMessage`；**唯一决策点**（咨询给文本 / 建单调信号工具） | `messages`、`steps_used` |
+| `verify_answer` | 汇总**本轮**引用、套用安全兜底、标记是否验证、兜底写 `intent=consultation` | `answer`、`citations`、`verified`、`intent` |
 
 ## 三、审批图节点
 
 | 节点 | 职责 | 主要输出字段 |
 |---|---|---|
-| `apply_ticket_signal` | 把建单信号里携带的设备号/故障码并入状态 | `equipment_id`、`fault_code` |
+| `apply_ticket_signal` | 把建单信号里携带的设备号/故障码并入状态，写 `intent=ticket_request`，并将同条消息里的建议文本记入 `answer` | `equipment_id`、`fault_code`、`intent`、`ticket_requested`、`answer` |
 | `retrieve_maintenance_docs` | 调用 `RagClient` 检索维修资料 | `retrieved_docs` |
 | `draft_maintenance_ticket` | 结构化模型起草工单；失败则启发式兜底 | `ticket_draft` |
 | `save_ticket_draft` | 落库草稿 + 创建审批记录 | `ticket_id`、`approval_id`、`approval_payload` |

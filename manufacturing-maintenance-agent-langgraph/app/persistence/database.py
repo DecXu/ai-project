@@ -17,6 +17,12 @@ _init_lock = threading.Lock()
 _initialized: set[str] = set()
 
 _SCHEMA = """
+CREATE TABLE IF NOT EXISTS session_memory (
+    session_id    TEXT PRIMARY KEY,
+    transcript    TEXT NOT NULL DEFAULT '[]',
+    updated_at    TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE TABLE IF NOT EXISTS tasks (
     thread_id     TEXT PRIMARY KEY,
     kind          TEXT NOT NULL DEFAULT 'consultation',
