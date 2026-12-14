@@ -40,19 +40,21 @@
 - **对话连续性 = session 记忆**：新增 `SessionMemoryService`，按 `session_id` 维护一条问答 transcript。进门时 `_build_messages` 把历史显式拼进输入，结束 `append_turn` 回写。多轮记忆来自**显式搬运的历史**，而非 thread 复用。
 - transcript 只存 user/assistant 文本（不含工具调用），回放不会有悬空 `tool_calls`；system 提示每轮现建，带本轮安全上下文。
 
-### 3. 图结构简化（唯一业务分流点）
+### 3. 图结构简化（路由分两段：收集/收尾 + 是否审批）
 
 ```
 START → safety_gate → route_after_safety
    ├─ 危险 → safe_response → END
    └─ 其余 → agent → route_after_agent
-         ├─ 建单信号工具 → apply_ticket_signal → retrieve…（审批）
-         ├─ 其它工具     → tool_node → agent（循环）
-         └─ 纯文本       → verify_answer → END
+         ├─ 还有只读工具 → tool_node → agent（循环）
+         └─ 收尾 → verify_answer（引用/安全兜底）
+                    └─ route_after_verify
+                         ├─ 本轮出现过信号 → apply_ticket_signal → retrieve…（审批）
+                         └─ 无信号        → END
 ```
 
 - 删除 `route_entry` / `route_final`；
-- `route_after_agent` 成为唯一业务分流点；
+- 业务分流拆为两段：`route_after_agent`（继续收集 / 收尾）与 `route_after_verify`（收尾后是否转审批）——保证"咨询建议（含引用/LOTO）在审批前先产出"；
 - `request_intake` 已移除：设备号/故障码在入口 `run_entry` 抽取后注入 `inputs`，图从 `START` 直接进入 `safety_gate`。
 
 ### 4. 安全仍是确定性硬闸
@@ -65,8 +67,8 @@ START → safety_gate → route_after_safety
 |---|---|
 | `app/graph/maintenance_graph.py` | 删除 `_preview_intent`；每次请求独立 `thread_id`（不再依赖意图/暂停态）；连续性由 `SessionMemoryService` 显式搬运 transcript；`kind` 改为 invoke 之后按真实结果回填 |
 | `app/services/memory_service.py` | 新增：按 `session_id` 维护问答 transcript（`session_memory` 表），进门拼进输入、结束回写 |
-| `app/graph/nodes.py` | 移除 `request_intake`（改由入口抽取设备号/故障码）与 `classify_intent`/`ask_clarification`；`safety_gate` 命中即写 `intent=dangerous`；`verify_answer` 兜底写 `intent=consultation`、引用只统计**本轮**（最后一条人类消息之后，避免多轮串味）；`apply_ticket_signal` 写 `intent=ticket_request` 并捕获同消息建议文本到 `answer`；System Prompt 改为"二选一出口" |
-| `app/graph/routers.py` | 删除 `route_entry` / `route_final`；新增 `route_after_safety`；`route_after_agent` 保留并承担唯一分流 |
+| `app/graph/nodes.py` | 移除 `request_intake`（改由入口抽取设备号/故障码）与 `classify_intent`/`ask_clarification`；`safety_gate` 命中即写 `intent=dangerous`；`verify_answer` 取本轮末段有文本的 AI 消息为答案（含"建议+信号"同消息）、引用只统计**本轮**（最后一条人类消息之后，避免多轮串味）、有建议文本时套 LOTO 兜底、意图兜底（本轮有信号→`ticket_request`，否则 `consultation`）；`apply_ticket_signal` 只并入信号参数并写 `intent=ticket_request`（答案/引用已由 verify 就绪）；System Prompt 改为"二选一出口" |
+| `app/graph/routers.py` | 删除 `route_entry` / `route_final`；新增 `route_after_safety`；`route_after_agent` 负责"继续收集 / 收尾"，新增 `route_after_verify` 负责"收尾后是否转审批"（保证咨询建议在审批前先产出） |
 | `app/graph/builder.py` | 重构图：START→safety_gate→agent；`verify_answer` 直接到 END |
 | `app/graph/state.py` | 更新文档说明（意图在运行期由节点写入） |
 | `tests/*` | 适配新语义：建单类用例用假模型模拟一次建单信号工具调用；移除 `route_entry`/`route_final` 用例；新增 `route_after_safety` 用例 |

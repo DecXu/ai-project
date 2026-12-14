@@ -4,7 +4,7 @@
 
 整个系统是**一张图** `build_main_graph`（`app/graph/builder.py`），所有节点都在同一张图里。`POST /api/agent/run` 是唯一入口。
 
-> 重要设计原则（v2）：**进门前不预览、不预判意图**。意图由**单 Agent 节点**在运行期通过"直接给文本（咨询）"或"调用建单信号工具（建单）"来表达。整张图只有一个业务分流点 `route_after_agent`。
+> 重要设计原则（v2）：**进门前不预览、不预判意图**。意图由**单 Agent 节点**在运行期通过"直接给文本（咨询）"或"调用建单信号工具（建单）"来表达。路由分两段——`route_after_agent`（继续收集证据 / 收尾到 `verify_answer`）与 `route_after_verify`（收尾后决定是否转审批）。
 >
 > 另一条关键原则：**对话连续性与现场地址分离**。每次请求独立一条 thread（现场地址）；多轮记忆由按 `session_id` 维护的 transcript 显式搬运，不靠复用 thread。
 
@@ -12,10 +12,11 @@
 START → safety_gate → route_after_safety
    ├─ 危险/被拦截 → safe_response → END
    └─ 其余        → agent(ToolNode 循环) → route_after_agent
-        ├─ 调用建单信号工具 request_maintenance_ticket
-        │      → apply_ticket_signal → retrieve_maintenance_docs（转审批）
-        ├─ 另有工具调用 → tool_node → agent（循环）
-        └─ 无工具调用   → verify_answer → END
+        ├─ 还有只读工具（未达 max_steps）→ tool_node → agent（循环）
+        └─ 收尾（无工具/达上限）→ verify_answer（收集引用 + 安全兜底）
+                                   └─ route_after_verify
+                                        ├─ 本轮出现过建单信号 → apply_ticket_signal（转审批，先答疑再审批）
+                                        └─ 否则 → END
   审批分支：apply_ticket_signal → retrieve_maintenance_docs → draft_maintenance_ticket
             → save_ticket_draft → human_approval（interrupt 暂停）
                  ├─ 批准 → approve_ticket ─┐
@@ -23,6 +24,7 @@ START → safety_gate → route_after_safety
 ```
 
 - **安全硬闸是确定的**：`safety_gate` 用关键词/规则拦截危险表述，命中直接 `safe_response`，**绝不交给模型**。这是安全红线，不随意图判定方式的变更而变。
+- **审批前必先产出建议**：所有非工具路径都先经 `verify_answer` 收尾，再由 `route_after_verify` 决定是否转审批——因此混合意图下"咨询建议（含引用/LOTO/verified）"在挂起审批前一定已就绪。
 - `request_intake` 节点已移除：设备号/故障码在入口 `run_entry` 抽取后注入 `inputs`，图从 `START` 直接进入 `safety_gate`。
 - 运行期只维护一个**超集状态** `MaintenanceState`，所有分支共用。
 
@@ -42,22 +44,22 @@ v2 把"意图判定"下沉到 Agent 节点，并**让 thread 归属与意图解�
 1. 咨询 → 直接给维修建议（含 LOTO 提示），结束；
 2. 建单 → 调用 `request_maintenance_ticket` 登记建单意图（不直接建单），由系统转入审批。
 
-于是"意图"就体现在模型的输出形态里：**调用了建单信号工具 = 工单；只给文本 = 咨询**。`route_after_agent` 只需看最后一条消息是否含该工具的 `tool_calls`。
+于是"意图"就体现在模型的输出形态里：**调用了建单信号工具 = 工单；只给文本 = 咨询**。`route_after_agent` 先把本轮证据收集完并统一进入 `verify_answer` 收尾，`route_after_verify` 再结合"本轮是否出现过信号"决定是否转审批——信号不打断证据收集，收尾后再转审批。
 
 ## 混合意图："怎么办？同时帮我建工单"
 
-Agent 可以在**同一条消息**里既输出建议文本、又调用建单信号工具：
+Agent 可以在**同一条消息**里既输出建议文本、又调用建单信号工具（或先调检索、再在末条消息给出建议+信号）：
 
-- 若消息含建议文本：`apply_ticket_signal` 会把这段文本记入 `answer`；
-- 同时因调用了建单信号工具而进入审批分支并暂停；
-- 回包 `mode=answer_then_approval`，一次请求同时返回"答案 + 待审批工单"。
+- `route_after_agent` 先把证据收集完，进入 `verify_answer` 完成引用收集、安全兜底与 `verified`；
+- `route_after_verify` 检测到本轮出现过信号，转 `apply_ticket_signal` 进入审批并暂停；
+- 回包 `mode=answer_then_approval`，一次请求同时返回"答案（含引用/LOTO）+ 待审批工单"——**建议在挂起审批之前就已完整产出**。
 
 ## 咨询分支节点要点
 
-- **agent**：绑定只读检索工具（+ 建单信号工具）。有 `tool_calls` 时：若是建单**信号**工具则**不执行**，经 `apply_ticket_signal` 并入参数后转审批；否则进 `tool_node`。无 `tool_calls` 则进 `verify_answer`。
-- **tool_node**：`ToolNode(get_read_tools())`，只执行只读检索，把结果以 `ToolMessage` 回填（写库绝不发生在这里）。
-- **verify_answer**：汇总**本轮**工具证据（引用，只取最后一条人类消息之后的 `ToolMessage`，避免多轮串味），套用安全兜底（维修类缺 LOTO 自动追加），给 `verified` 标记，并兜底写入 `intent=consultation`。
-- **route_after_agent** 同时承担 `max_steps` 上限保护。
+- **agent**：绑定只读检索工具（+ 建单信号工具）。有 `tool_calls` 时：还有只读工具（含"信号+检索"同消息）则进 `tool_node` 收集证据、回 Agent 继续；否则收尾。无 `tool_calls`（或达上限）则进 `verify_answer`。
+- **tool_node**：`ToolNode(get_read_tools() + [get_ticket_signal_tool()])`，执行只读检索（信号工具为无副作用 ack），把结果以 `ToolMessage` 回填（写库绝不发生在这里）。
+- **verify_answer**：取本轮最后一段有文本的 AI 消息为答案（**不排除带 tool_calls 的消息**，以保留"建议+信号"同消息的建议文本）；汇总**本轮**工具证据（引用，只取最后一条人类消息之后的 `ToolMessage`）；有建议文本时套用安全兜底（维修类缺 LOTO 自动追加）；给 `verified` 标记；意图兜底（本轮有信号→`ticket_request`，否则 `consultation`）。
+- **route_after_agent** 承担"继续循环 / 收尾"与 `max_steps` 上限保护；**route_after_verify** 承担"收尾后是否转审批"。
 
 ## 审批分支节点要点
 

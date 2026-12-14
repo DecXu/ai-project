@@ -73,10 +73,10 @@ def test_draft_maintenance_ticket_heuristic(patch_draft_fallback):
 
 def test_agent_tools_signal_toggle():
     read_only = nodes.agent_tools(False)
-    assert nodes.TICKET_SIGNAL_TOOL not in read_only
+    read_only_names = {getattr(t, "name", "") for t in read_only}
+    assert "request_maintenance_ticket" not in read_only_names
+
     with_signal = nodes.agent_tools(True)
-    assert nodes.TICKET_SIGNAL_TOOL in with_signal
-    # 可绑定集合里只有只读检索 + 建单意图信号，不存在可直接落库的写库工具
     names = {getattr(t, "name", "") for t in with_signal}
     assert "request_maintenance_ticket" in names
 

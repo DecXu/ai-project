@@ -1,12 +1,13 @@
 """图状态定义。
 
 本项目只有**一张图**，运行期只维护一个**超集状态** ``MaintenanceState``。
-意图不再"进门预分流"，而是由单 Agent 节点在运行期决定，故只有唯一的业务分流点
-``route_after_agent``：
+意图不再"进门预分流"，而是由单 Agent 节点在运行期决定；路由分两段——
+``route_after_agent``（继续收集证据 / 收尾到 verify_answer）与
+``route_after_verify``（收尾后决定是否转审批）：
 
-- 咨询分支：safety_gate → agent(ToolNode 循环) → verify_answer；
-- 审批分支：safety_gate → agent →（调用建单信号工具）→
-  apply_ticket_signal → retrieve_maintenance_docs → draft → save → human_approval
+- 咨询分支：safety_gate → agent(ToolNode 循环) → verify_answer → END；
+- 审批分支：safety_gate → agent（调用建单信号工具）→ verify_answer →（route_after_verify）
+  → apply_ticket_signal → retrieve_maintenance_docs → draft → save → human_approval
   →(批准/拒绝)→ finalize。
 - 安全分支：safety_gate 命中危险词 → safe_response。
 - 设备号/故障码在入口 ``run_entry`` 抽取后注入，图从 START 直接进入 safety_gate。

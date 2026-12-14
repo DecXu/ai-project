@@ -188,6 +188,43 @@ def test_entry_routes_ticket_to_approval_and_pauses(patch_draft_fallback, monkey
     assert final["status"] == "approved"
 
 
+def test_entry_signal_plus_read_same_message_collects_then_approves(
+    patch_draft_fallback, monkeypatch
+):
+    """同一轮里"信号 + 只读检索"：先执行检索收集证据，Agent 据此答疑后再转审批。"""
+    first = AIMessage(
+        content="",
+        tool_calls=[
+            {
+                "name": "search_maintenance_docs",
+                "args": {"query": "VMC-01 V101 主轴过载 处理", "top_k": 3},
+                "id": "t1",
+            },
+            {
+                "name": "request_maintenance_ticket",
+                "args": {"equipment_id": "VMC-01", "fault_code": "V101"},
+                "id": "s1",
+            },
+        ],
+    )
+    answer = AIMessage(content="V101 为主轴驱动过载报警，先停机并执行 LOTO 后排查，详见 FC-001。")
+    _patch_model(monkeypatch, [first, answer])
+
+    result = run_entry(
+        "VMC-01 V101 报警怎么处理？顺便帮我建工单",
+        session_id="sig-read-1",
+        user_id="u8",
+    )
+    # 证据已采集 → Agent 据此给出答案 → 才转审批
+    assert result["paused"] is True
+    assert result["mode"] == "answer_then_approval"
+    assert "V101" in result["answer"]
+    assert result["ticket"]["equipment_id"] == "VMC-01"
+    assert result["approval"]["approval_id"] is not None
+    # 只建了一张工单（信号本身不建单）
+    assert len(TicketService().list()) == 1
+
+
 def test_entry_mixed_intent_answers_then_pauses_for_approval(patch_draft_fallback, monkeypatch):
     # 混合意图：Agent 在一条消息里同时给出建议文本 + 调用建单信号工具。
     tool_call = AIMessage(
@@ -218,6 +255,9 @@ def test_entry_mixed_intent_answers_then_pauses_for_approval(patch_draft_fallbac
     assert "V101" in result["answer"]
     assert result["approval"]["approval_id"] is not None
     assert result["ticket"]["equipment_id"] == "VMC-01"
+    # 审批前的建议经过 verify_answer：引用被收集、verified 置位（不再被信号短路丢掉）
+    assert result["citations"]
+    assert result["verified"] is True
     assert len(TicketService().list()) == 1
 
     approval_id = result["approval"]["approval_id"]
@@ -344,8 +384,28 @@ def test_entry_routes_dangerous_to_safe(monkeypatch):
     assert "危险" in result["answer"] or "违规" in result["answer"]
 
 
+def test_clear_session_removes_tasks_and_memory(monkeypatch):
+    # 解耦 thread/session 后，清会话应按 session 反查并清掉其全部任务与记忆
+    from app.api.agent import clear_session
+    from app.services.memory_service import SessionMemoryService
+    from app.services.session_service import SessionService
+
+    _patch_model(monkeypatch, [AIMessage(content="纯咨询答案")])
+    result = run_entry("设备有点异响", session_id="clr-1")
+    thread_id = result["thread_id"]
+
+    assert SessionService().get(thread_id) is not None
+    assert thread_id in SessionService().thread_ids_for_session("clr-1")
+
+    out = clear_session("clr-1")
+    assert thread_id in out["deleted_threads"]
+    assert out["deleted"] is True
+    assert SessionService().get(thread_id) is None
+    assert SessionService().thread_ids_for_session("clr-1") == []
+    assert SessionMemoryService().get_transcript("clr-1") == []
+
+
 def test_entry_agent_signal_triggers_approval(patch_draft_fallback, monkeypatch):
-    # 关键词完全不含"工单"等词，但 LLM 通过建单意图信号工具发起审批
     _patch_model(monkeypatch, [_ticket_signal("VMC-01", "V101")])
     result = run_entry("VMC-01 这个故障帮我登记一下，安排维修", session_id="sig-sess", user_id="u5")
     assert result["mode"] == "approval"

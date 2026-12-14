@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS session_memory (
 
 CREATE TABLE IF NOT EXISTS tasks (
     thread_id     TEXT PRIMARY KEY,
+    session_id    TEXT,
     kind          TEXT NOT NULL DEFAULT 'consultation',
     status        TEXT NOT NULL DEFAULT 'created',
     question      TEXT DEFAULT '',
@@ -96,6 +97,10 @@ def ensure_schema(settings: Settings | None = None) -> None:
             return
         with _connect(path) as conn:
             conn.executescript(_SCHEMA)
+            # 轻量迁移：为既有库补 session_id 列（CREATE TABLE IF NOT EXISTS 不会加列）
+            cols = {row[1] for row in conn.execute("PRAGMA table_info(tasks)").fetchall()}
+            if "session_id" not in cols:
+                conn.execute("ALTER TABLE tasks ADD COLUMN session_id TEXT")
         _initialized.add(key)
 
 

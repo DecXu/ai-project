@@ -4,6 +4,8 @@
 配合 Checkpointer 形成"可保存现场、可查询、可恢复"的任务系统。
 """
 
+from __future__ import annotations
+
 import sqlite3
 from typing import Any
 
@@ -32,6 +34,7 @@ class SessionService:
         self,
         thread_id: str,
         kind: str = "consultation",
+        session_id: str | None = None,
         question: str = "",
         equipment_id: str | None = None,
         fault_code: str | None = None,
@@ -39,12 +42,14 @@ class SessionService:
     ) -> dict[str, Any]:
         with get_connection(self.settings) as conn:
             conn.execute(
-                "INSERT INTO tasks(thread_id, kind, status, question, equipment_id, fault_code, user_id) "
-                "VALUES(?,?,?,?,?,?,?) ON CONFLICT(thread_id) DO UPDATE SET "
-                "kind=excluded.kind, question=excluded.question, equipment_id=excluded.equipment_id, "
-                "fault_code=excluded.fault_code, user_id=excluded.user_id, updated_at=CURRENT_TIMESTAMP",
+                "INSERT INTO tasks(thread_id, session_id, kind, status, question, equipment_id, fault_code, user_id) "
+                "VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(thread_id) DO UPDATE SET "
+                "session_id=excluded.session_id, kind=excluded.kind, question=excluded.question, "
+                "equipment_id=excluded.equipment_id, fault_code=excluded.fault_code, "
+                "user_id=excluded.user_id, updated_at=CURRENT_TIMESTAMP",
                 (
                     thread_id,
+                    session_id,
                     kind,
                     STATUS_CREATED,
                     question,
@@ -112,6 +117,25 @@ class SessionService:
         with get_connection(self.settings) as conn:
             cur = conn.execute("DELETE FROM tasks WHERE thread_id = ?", (thread_id,))
             return cur.rowcount > 0
+
+    def thread_ids_for_session(self, session_id: str) -> list[str]:
+        with get_connection(self.settings) as conn:
+            rows = conn.execute(
+                "SELECT thread_id FROM tasks WHERE session_id = ?", (session_id,)
+            ).fetchall()
+        return [r["thread_id"] for r in rows]
+
+    def delete_by_session(self, session_id: str) -> list[str]:
+        """删除某会话的全部任务，返回被删除的 thread_id 列表（供调用方清理现场）。"""
+        thread_ids = self.thread_ids_for_session(session_id)
+        if not thread_ids:
+            return []
+        with get_connection(self.settings) as conn:
+            placeholders = ",".join("?" for _ in thread_ids)
+            conn.execute(
+                f"DELETE FROM tasks WHERE thread_id IN ({placeholders})", thread_ids
+            )
+        return thread_ids
 
     def is_terminal(self, status: str | None) -> bool:
         return status in _TERMINAL

@@ -137,6 +137,7 @@ def run_entry(
         sessions.create(
             thread_id,
             kind="consultation",
+            session_id=session_id,
             question=question,
             equipment_id=eq,
             fault_code=fc,

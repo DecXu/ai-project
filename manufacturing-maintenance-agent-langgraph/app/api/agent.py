@@ -31,15 +31,19 @@ def run_agent(payload: AgentRequest) -> dict[str, Any]:
 
 @router.delete("/agent/sessions/{session_id}")
 def clear_session(session_id: str) -> dict[str, Any]:
-    deleted_task = SessionService().delete(session_id)
+    """清除会话：记忆 + 该会话下所有任务的执行现场与任务记录。"""
+    thread_ids = SessionService().delete_by_session(session_id)
     deleted_memory = SessionMemoryService().clear(session_id)
-    try:
-        get_checkpointer().delete_thread(session_id)
-    except Exception:  # noqa: BLE001
-        pass
+    checkpointer = get_checkpointer()
+    for thread_id in thread_ids:
+        try:
+            checkpointer.delete_thread(thread_id)
+        except Exception:  # noqa: BLE001
+            pass
     return {
         "session_id": session_id,
-        "deleted": deleted_task or deleted_memory,
+        "deleted_threads": thread_ids,
+        "deleted": bool(thread_ids) or deleted_memory,
     }
 
 

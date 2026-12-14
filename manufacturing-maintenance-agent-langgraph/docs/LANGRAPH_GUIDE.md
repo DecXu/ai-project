@@ -85,7 +85,7 @@ manufacturing-maintenance-agent-langgraph/
 ## 4. 核心设计哲学（对学习 LangGraph 特别重要）
 
 1. **单图分流（Single Graph, Multiple Branches）**：不是两张图，而是一张 `StateGraph` 内通过条件边把咨询分支和审批分支融合在一起，共用一个超集状态 `MaintenanceState`。
-2. **单 Agent 端到端决策**：不再是"进门按意图预分流"。业务分流只有一个点——`route_after_agent`，由 LLM 是否调用建单信号工具决定走咨询还是审批。"意图"体现在模型输出的形态里。
+2. **单 Agent 端到端决策**：不再是"进门按意图预分流"。是否走咨询/审批由模型输出形态（给文本 vs 调用建单信号工具）表达，路由分两段——`route_after_agent`（继续收集证据 / 收尾到 `verify_answer`）与 `route_after_verify`（收尾后决定转审批还是结束）。"意图"体现在模型输出的形态里。
 3. **显式状态机**：每个节点只返回需要更新的字段（部分更新），遵循 LangGraph 的 Reducer 语义（`Annotated[list, add_messages]`）。
 4. **工具调用循环**：`agent` ↔ `ToolNode` 构成经典的 ReAct 风格循环，模型调用工具 → 工具执行 → 结果回传 → 模型继续，直到不再调用工具或达到步数上限。
 5. **人工在环（Human-in-the-Loop）**：`interrupt()` 暂停图执行，`Command(resume=...)` 恢复，配合 Checkpointer 实现"暂停等待审批 → 审批人决策 → 继续执行"的完整闭环。
@@ -96,24 +96,24 @@ manufacturing-maintenance-agent-langgraph/
 
 ## 5. 图的结构（完整拓扑）
 
-项目只构建**一张图** `build_main_graph()`。只有**一个业务分流点** `route_after_agent`：
+项目只构建**一张图** `build_main_graph()`。先收集证据、统一收尾（`verify_answer`），再由 `route_after_verify` 决定是否转审批：
 
 ```text
 START → safety_gate → route_after_safety
               ├─[危险/被拦截]→ safe_response → END
-              └─[其余]→ agent →(有工具调用)→ tool_node → agent  (循环)
+              └─[其余]→ agent →(有只读工具)→ tool_node → agent  (循环)
                        │
-                       └─ route_after_agent
-                            ├─[调用建单信号工具]→ apply_ticket_signal
-                            │     → retrieve_maintenance_docs → draft_maintenance_ticket
-                            │     → save_ticket_draft → human_approval(interrupt)
-                            │           ├─[批准]→ approve_ticket → finalize → END
-                            │           └─[拒绝]→ reject_ticket → finalize → END
-                            ├─[其它工具调用]→ tool_node（循环）
-                            └─[纯文本/超步数]→ verify_answer → END
+                       └─[收尾/超步数]→ verify_answer（收集引用 + 安全兜底）
+                            └─ route_after_verify
+                                 ├─[本轮出现过信号]→ apply_ticket_signal
+                                 │     → retrieve_maintenance_docs → draft_maintenance_ticket
+                                 │     → save_ticket_draft → human_approval(interrupt)
+                                 │           ├─[批准]→ approve_ticket → finalize → END
+                                 │           └─[拒绝]→ reject_ticket → finalize → END
+                                 └─[无信号]→ END
 ```
 
-> 设备号/故障码在入口 `run_entry` 抽取后注入 `inputs`，所以图从 `START` 直接进入 `safety_gate`（没有单独的 intake 节点）。
+> 设备号/故障码在入口 `run_entry` 抽取后注入 `inputs`，所以图从 `START` 直接进入 `safety_gate`（没有单独的 intake 节点）。审批只能从 `verify_answer` 之后转过去，因此"咨询建议（含引用/LOTO/verified）"在挂起审批前一定已就绪。
 
 ### 节点列表
 
@@ -123,8 +123,8 @@ START → safety_gate → route_after_safety
 | `safe_response` | 咨询 | 危险请求直接拒绝，返回安全提示 |
 | `agent` | 公共/咨询 | 绑定工具的模型节点；**唯一决策点**（咨询给文本 / 建单调信号工具） |
 | `tool_node` | 咨询 | LangGraph 内置 `ToolNode`，执行只读检索工具 |
-| `verify_answer` | 咨询 | 收集**本轮**工具引用（citations），应用安全策略（LOTO 兜底），兜底写 `intent=consultation` |
-| `apply_ticket_signal` | 审批 | 合并建单信号参数，写 `intent=ticket_request`，捕获同消息建议文本到 `answer` |
+| `verify_answer` | 咨询/收尾 | 取本轮末段有文本的 AI 消息为答案（含"建议+信号"同消息）、收集**本轮**工具引用（citations）、应用安全策略（LOTO 兜底）、`verified` 标记、兜底写意图 |
+| `apply_ticket_signal` | 审批 | 合并建单信号参数，写 `intent=ticket_request`（答案/引用已由 verify_answer 就绪） |
 | `retrieve_maintenance_docs` | 审批 | 调用 RAG 检索维修资料 |
 | `draft_maintenance_ticket` | 审批 | 结构化模型起草 `TicketDraft` 工单草稿 |
 | `save_ticket_draft` | 审批 | 写入业务库（草稿 → 提交审批），创建审批记录 |
@@ -135,11 +135,12 @@ START → safety_gate → route_after_safety
 
 ### 路由函数（条件边）
 
-三个条件路由函数定义在 `app/graph/routers.py`：
+四个条件路由函数定义在 `app/graph/routers.py`：
 
 1. **`route_after_safety`** — `safety_gate` 之后：命中危险/被拦截 → `safe_response`；否则 → `agent`。
-2. **`route_after_agent`** — `agent` 之后（唯一业务分流点）：调用建单信号工具 → `apply_ticket_signal`；另有工具调用 → `tool_node`；达到 `max_steps` 或无工具调用 → `verify_answer`。
-3. **`route_after_approval`** — `human_approval` 恢复后：根据决策 `approved` 进入 `approve_ticket` 或 `reject_ticket`。
+2. **`route_after_agent`** — `agent` 之后：还有只读工具（未达 `max_steps`）→ `tool_node` 继续收集证据；否则收尾 → `verify_answer`。
+3. **`route_after_verify`** — `verify_answer` 之后：本轮出现过建单信号 → `apply_ticket_signal`（混合意图：先答疑再审批）；否则 → `END`。
+4. **`route_after_approval`** — `human_approval` 恢复后：根据决策 `approved` 进入 `approve_ticket` 或 `reject_ticket`。
 
 ---
 
@@ -167,10 +168,11 @@ START → safety_gate → route_after_safety
 - 与 `agent` 构成 `agent → tool_node → agent` 的循环。
 
 **`verify_answer`**（`nodes.py`）
-- 从**本轮**消息（最后一条人类消息之后）中提取最后一条非工具调用的 `ai` 消息作为答案。
+- 从**本轮**消息（最后一条人类消息之后）中提取最后一段"有文本内容"的 `ai` 消息作为答案——**不排除带 `tool_calls` 的消息**，从而保留"建议文本 + 建单信号"同消息里的建议。
 - 只统计本轮的 `tool` 消息中的检索结果作为 `citations`（去重），避免多轮串味。
-- 调用 `safety.apply_safety_policy()`：维修类回答若缺少 LOTO 关键词，自动追加 LOTO 与验收提示。
-- 设置 `verified`（是否有证据支撑），兜底写 `intent = consultation`。
+- 有建议文本时调用 `safety.apply_safety_policy()`：维修类回答若缺少 LOTO 关键词，自动追加 LOTO 与验收提示（纯建单无建议文本时跳过，避免误判混合意图）。
+- 设置 `verified`（是否有证据支撑）；意图兜底：本轮出现过信号→`ticket_request`，否则 `consultation`。
+- 之后由 `route_after_verify` 决定是转审批还是结束。
 
 ### 6.3 审批分支（有状态暂停与恢复）
 
@@ -217,7 +219,8 @@ POST /api/agent/run
 → run_entry()
   → safety_gate: 无危险 → agent
   → agent: 调用 request_maintenance_ticket（信号）
-  → route_after_agent: 命中信号 → apply_ticket_signal
+  → route_after_agent: 收尾 → verify_answer（无建议文本，answer 为空）
+  → route_after_verify: 本轮出现过信号 → apply_ticket_signal
   → retrieve_maintenance_docs → draft_maintenance_ticket → save_ticket_draft
     (写入业务库：草稿 + 审批记录)
   → human_approval: interrupt(payload) → 图暂停
@@ -238,9 +241,10 @@ POST /api/agent/run
 
 ```
 → agent 在一条消息里同时输出建议文本 + 调用 request_maintenance_ticket
-→ route_after_agent: 命中信号 → apply_ticket_signal（把建议文本记入 answer）
+→ route_after_agent: 收尾 → verify_answer（取建议文本为 answer、收集引用、LOTO 兜底）
+→ route_after_verify: 本轮出现过信号 → apply_ticket_signal
 → 审批分支 … human_approval 暂停
-→ 返回 {answer: "...", mode: "answer_then_approval", paused: true, approval: {...}}
+→ 返回 {answer: "...", citations: [...], verified: true, mode: "answer_then_approval", paused: true, approval: {...}}
 → 之后同路径 B 恢复审批
 ```
 
@@ -378,7 +382,7 @@ TOOL_BACKEND=mcp      # 调用独立 MCP 服务 manufacturing-maintenance-mcp
 
 ### 11.1 单图多分支 + 单决策点（`builder.py` / `routers.py`）
 
-一张图里融合多分支，状态用 `TypedDict` 超集，不同分支读写不同字段。v2 把业务分流收敛到**唯一**的 `route_after_agent`：它只看模型最后一条消息是否含建单信号工具调用——这是"用输出形态表达意图"的典型写法。
+一张图里融合多分支，状态用 `TypedDict` 超集，不同分支读写不同字段。v2 把业务分流收敛到**唯一**的 `route_after_agent`：它结合"最后一条消息是否含建单信号工具调用"与"本轮是否出现过信号"来分流，并让信号与工具循环协作（信号不打断证据收集、收尾后再转审批）——这是"用输出形态表达意图"的典型写法。
 
 ### 11.2 工具调用循环（`agent` ↔ `tool_node`）
 

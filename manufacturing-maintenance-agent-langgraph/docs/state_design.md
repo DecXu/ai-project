@@ -7,13 +7,12 @@
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | `question` | str | 用户问题 |
-| `session_id` / `thread_id` | str | 会话标识（也是 Checkpointer 的 thread_id） |
+| `session_id` / `thread_id` | str | `session_id` 用于会话记忆（transcript）；`thread_id` 为本次执行现场（每条请求独立，也是 Checkpointer 的 thread） |
 | `user_id` | str | 调用者 |
 | `model` / `max_steps` | str \| int | 模型别名与最大推理步数 |
 | `ticket_signal_enabled` | bool | 是否给 agent 绑定建单意图信号工具 |
-| `intent` | str | `consultation` / `ticket_request` / `dangerous`（**运行期由节点写入**：safety_gate 写 dangerous、verify_answer 兜底 consultation、apply_ticket_signal 写 ticket_request；不再进门预览） |
-| `equipment_id` / `fault_code` | str \| None | intake 抽取的设备号与故障码 |
-| `repair_intent` | bool | 是否维修类问题 |
+| `intent` | str | `consultation` / `ticket_request` / `dangerous`（**运行期由节点写入**：safety_gate 写 dangerous、verify_answer 兜底〔本轮有信号→ticket_request，否则 consultation〕、apply_ticket_signal 写 ticket_request；不再进门预览） |
+| `equipment_id` / `fault_code` | str \| None | 入口 `run_entry` 抽取的设备号与故障码 |
 | `ticket_requested` | bool | 是否含建单意图（由 `apply_ticket_signal` 在命中建单信号时置位） |
 | `safety_flags` / `safety_blocked` / `safety_notes` | list / bool / list | 安全筛查结果 |
 | `messages` | `Annotated[list[AnyMessage], add_messages]` | 对话消息，**带归约器** |
@@ -21,7 +20,6 @@
 | `citations` | list[dict] | 工具证据引用 |
 | `answer` | str | 最终回答 |
 | `verified` | bool | 是否有证据支撑 |
-| `clarification_question` | str | 补充问题 |
 | `retrieved_docs` | list[dict] | RAG 检索到的证据（审批分支） |
 | `ticket_draft` | dict | 工单草稿（dict 形式，便于持久化） |
 | `ticket_id` / `approval_id` | int \| None | 落库后的工单与审批记录 ID |

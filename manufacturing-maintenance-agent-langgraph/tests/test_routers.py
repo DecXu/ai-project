@@ -21,13 +21,45 @@ def test_route_after_agent_with_tool_calls():
     assert out == st.ROUTE_TOOL_NODE
 
 
-def test_route_after_agent_signal_goes_approval():
+def test_route_after_agent_signal_goes_to_verify_first():
+    # 纯信号消息：先走 verify_answer 做收尾；verify 会把 intent 兜底为 ticket_request，
+    # route_after_verify 据此转审批。
     msg = AIMessage(
         content="",
         tool_calls=[{"name": "request_maintenance_ticket", "args": {}, "id": "s1"}],
     )
+    assert routers.route_after_agent({"messages": [msg], "steps_used": 1}) == st.ROUTE_VERIFY
+    assert (
+        routers.route_after_verify({"messages": [msg], "intent": st.INTENT_TICKET})
+        == st.ROUTE_APPROVAL_SIGNAL
+    )
+
+
+def test_route_after_agent_signal_plus_read_goes_tool_node():
+    # 同一轮里既有建单信号又有只读工具：应先执行工具继续收集证据，而不是直接转审批
+    msg = AIMessage(
+        content="",
+        tool_calls=[
+            {"name": "request_maintenance_ticket", "args": {}, "id": "s1"},
+            {"name": "search_maintenance_docs", "args": {}, "id": "t1"},
+        ],
+    )
     out = routers.route_after_agent({"messages": [msg], "steps_used": 1})
-    assert out == st.ROUTE_APPROVAL_SIGNAL
+    assert out == st.ROUTE_TOOL_NODE
+
+
+def test_route_after_verify_ticket_intent_goes_approval():
+    # verify_answer 已把 intent 兜底为 ticket_request（本轮出现过信号）-> 转审批
+    state = {"messages": [HumanMessage(content="q")], "steps_used": 2, "intent": st.INTENT_TICKET}
+    assert routers.route_after_verify(state) == st.ROUTE_APPROVAL_SIGNAL
+
+
+def test_route_after_verify_without_signal_ends():
+    # intent 非工单（纯咨询）-> 结束
+    state = {"messages": [HumanMessage(content="q")], "steps_used": 1, "intent": st.INTENT_CONSULTATION}
+    from langgraph.graph import END
+
+    assert routers.route_after_verify(state) == END
 
 
 def test_route_after_agent_without_tool_calls():

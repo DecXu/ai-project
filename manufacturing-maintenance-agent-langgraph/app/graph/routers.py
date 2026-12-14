@@ -2,12 +2,16 @@
 
 路由函数只读状态、返回节点名，不产生副作用，因此可单独单元测试。
 
-与旧版相比：
-- 移除 ``route_entry`` / ``route_final``：不再"进门按意图预分流、答完再转审批"。
-- 新增 ``route_after_safety``：安全硬闸之后，危险直接拒绝，其余统一交给 Agent。
-- ``route_after_agent`` 成为唯一业务分流点：由 LLM 是否调用建单信号工具决定
-  走咨询结束还是进入审批分支。
+v2 结构：
+- ``route_after_safety``：安全硬闸之后，危险直接拒绝，其余交给 Agent。
+- ``route_after_agent``：Agent 之后——还有只读工具就继续循环；否则进入
+  ``verify_answer`` 做引用收集与安全兜底。
+- ``route_after_verify``：``verify_answer`` 之后——本轮出现过建单信号则转审批
+  （混合意图：先答疑再审批），否则结束。
+- ``route_after_approval``：审批之后按决策分流到批准/拒绝。
 """
+
+from langgraph.graph import END
 
 from . import state as st
 
@@ -20,27 +24,36 @@ def route_after_safety(state: st.MaintenanceState) -> str:
 
 
 def route_after_agent(state: st.MaintenanceState) -> str:
-    """Agent 之后（唯一业务分流点）：
+    """Agent 之后：先保证证据收集，再统一收尾到 verify_answer。
 
-    - 调用建单意图信号工具 ``request_maintenance_ticket`` -> 进入审批分支
-      （先 apply_ticket_signal 合并参数，再检索→起草→保存→人工审批）；
-    - 另有工具调用 -> 执行只读检索工具，循环回 Agent；
-    - 达到最大步数 -> 直接验证答案；
-    - 否则（纯咨询，无工具调用）-> 验证答案，随后结束。
+    - 本轮还有只读工具调用（且未到步数上限）-> `tool_node` 继续收集证据；
+    - 否则（无工具调用 / 到达上限）-> `verify_answer` 做引用收集与安全兜底，
+      并让 `route_after_verify` 决定是否转审批。
     """
     messages = state.get("messages") or []
     last = messages[-1] if messages else None
     tool_calls = getattr(last, "tool_calls", None) or [] if last is not None else []
 
-    if any(call.get("name") == st.TICKET_SIGNAL_TOOL_NAME for call in tool_calls):
-        return st.ROUTE_APPROVAL_SIGNAL
-
+    read_calls = [
+        c for c in tool_calls if c.get("name") != st.TICKET_SIGNAL_TOOL_NAME
+    ]
     max_steps = state.get("max_steps") or 6
-    if (state.get("steps_used") or 0) >= max_steps:
-        return st.ROUTE_VERIFY
-    if tool_calls:
+    reached_limit = (state.get("steps_used") or 0) >= max_steps
+
+    if read_calls and not reached_limit:
         return st.ROUTE_TOOL_NODE
     return st.ROUTE_VERIFY
+
+
+def route_after_verify(state: st.MaintenanceState) -> str:
+    """verify_answer 之后：`intent` 为工单（本轮出现过建单信号）-> 转审批；否则结束。
+
+    这里直接读 `verify_answer` 兜底写好的 `intent`，以它为单一真相源；
+    不再重复扫描 messages 里的信号 tool_call。
+    """
+    if state.get("intent") == st.INTENT_TICKET:
+        return st.ROUTE_APPROVAL_SIGNAL
+    return END
 
 
 def route_after_approval(state: st.MaintenanceState) -> str:

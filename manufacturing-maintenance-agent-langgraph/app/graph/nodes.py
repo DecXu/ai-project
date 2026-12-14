@@ -158,17 +158,29 @@ def verify_answer(state: dict) -> dict:
     )
     this_turn_messages = messages[last_human_idx + 1:] if last_human_idx >= 0 else messages
 
-    answer_message = next(
-        (
-            m
-            for m in reversed(this_turn_messages)
-            if getattr(m, "type", "") == "ai"
-            and not getattr(m, "tool_calls", None)
-            and _coerce_text(getattr(m, "content", ""))
-        ),
-        None,
+    # 取本轮最后一段"有文本内容"的 AI 消息作为答案。这里不排除带 tool_calls 的消息：
+    # 混合意图下模型可能在同一条消息里既写建议文本、又调用建单信号工具，建议文本要保留。
+    answer_text = ""
+    for message in reversed(this_turn_messages):
+        if getattr(message, "type", "") == "ai":
+            text = _coerce_text(getattr(message, "content", ""))
+            if text:
+                answer_text = text
+                break
+
+    # 本轮是否出现过建单信号（决定意图、以及是否进入混合意图）
+    has_signal = any(
+        call.get("name") == st.TICKET_SIGNAL_TOOL_NAME
+        for message in this_turn_messages
+        for call in getattr(message, "tool_calls", None) or []
     )
-    answer = _coerce_text(answer_message.content) if answer_message else "未能生成回答"
+
+    # 有建议文本才应用安全兜底；纯建单（无建议）不臆造答案、也不追加 LOTO，
+    # 以免被误判为"混合意图"（mode 由 answer 是否为空来区分）。
+    if answer_text:
+        answer, policy_notes = safety.apply_safety_policy(question, answer_text)
+    else:
+        answer, policy_notes = "", []
 
     citations: list[dict[str, Any]] = []
     seen: set[tuple] = set()
@@ -190,13 +202,12 @@ def verify_answer(state: dict) -> dict:
                 }
             )
 
-    answer, policy_notes = safety.apply_safety_policy(question, answer)
     notes = list(state.get("safety_notes") or []) + policy_notes
 
-    # 意图在此处兜底：未被安全拦截、也未进入审批的，按咨询记录
+    # 意图兜底：命中信号即工单（混合意图），否则咨询
     intent = state.get("intent")
     if not intent:
-        intent = st.INTENT_CONSULTATION
+        intent = st.INTENT_TICKET if has_signal else st.INTENT_CONSULTATION
 
     verified = bool(citations)
     return {
@@ -212,29 +223,35 @@ def verify_answer(state: dict) -> dict:
 # 审批图节点
 # --------------------------------------------------------------------------- #
 def apply_ticket_signal(state: dict) -> dict:
-    """把模型在"建单意图信号"里携带的设备号/故障码并入状态，并标记为工单意图。
+    """把模型"建单意图信号"里携带的设备号/故障码并入状态，并标记为工单意图。
 
-    智能体不会执行该工具，只把参数透传到这里，供后续检索/起草使用。
+    在 `verify_answer` 之后执行，此前的答案/引用/安全兜底已就绪，这里只补齐
+    工单意图与参数（不再重复提取答案）。
     """
     messages = state.get("messages") or []
-    last = messages[-1] if messages else None
+
+    last_human_idx = next(
+        (i for i, m in reversed(list(enumerate(messages))) if getattr(m, "type", "") == "human"),
+        -1,
+    )
+    turn = messages[last_human_idx + 1:] if last_human_idx >= 0 else messages
+
     updates: dict[str, Any] = {
         "intent": st.INTENT_TICKET,
         "ticket_requested": True,
     }
-    # 混合意图：若这条 AI 消息同时给出了咨询文本，记录下来，便于回包区分
-    # "answer_then_approval"（先答疑再挂审批）。
-    text = _coerce_text(getattr(last, "content", "")) if last is not None else ""
-    if text:
-        updates["answer"] = text
-    for call in getattr(last, "tool_calls", None) or []:
-        if call.get("name") != st.TICKET_SIGNAL_TOOL_NAME:
-            continue
-        args = call.get("args") or {}
-        if args.get("equipment_id"):
-            updates["equipment_id"] = args["equipment_id"]
-        if args.get("fault_code"):
-            updates["fault_code"] = args["fault_code"]
+
+    # 合并建单信号参数（扫本轮所有消息里的信号调用）
+    for message in turn:
+        for call in getattr(message, "tool_calls", None) or []:
+            if call.get("name") != st.TICKET_SIGNAL_TOOL_NAME:
+                continue
+            args = call.get("args") or {}
+            if args.get("equipment_id"):
+                updates["equipment_id"] = args["equipment_id"]
+            if args.get("fault_code"):
+                updates["fault_code"] = args["fault_code"]
+
     return updates
 
 

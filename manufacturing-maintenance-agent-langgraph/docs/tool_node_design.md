@@ -16,7 +16,7 @@
 建单是"有副作用 + 需人工审批（HITL）"的业务流程。"暂停 / 保存现场 / 恢复"只能由 graph 节点的 `interrupt()` 完成，普通 tool 无法表达。因此：
 
 - 对话 agent 只绑定 `request_maintenance_ticket`（信号），**不存在**任何可直接落库的写库工具；
-- agent 调用信号工具后，`route_after_agent` **拦截该调用、不执行工具**，转到一个 `apply_ticket_signal` 节点（把信号里携带的设备号/故障码并入状态），再进入审批分支；
+- agent 调用信号工具后：`route_after_agent` 只要本轮还有只读工具就先进 `tool_node` 收集证据、回 Agent 继续；收尾（无工具/超步数）时统一进 `verify_answer`，`route_after_verify` 再据"本轮是否出现过信号"决定是否转 `apply_ticket_signal`（并入设备号/故障码）进审批——保证"咨询建议（含引用/LOTO）在审批前先产出"。真正落库仍在审批分支的 `save_ticket_draft`；
 - 真正的建单发生在审批分支的 `save_ticket_draft` 节点（一次），再经 `human_approval` 暂停等待审批。
 
 这样：**意图识别交给 LLM，审批闸门不被绕过，且不会重复建单。**
@@ -30,13 +30,13 @@
 | `safety_gate` | 危险词筛查（确定性）；命中即写 `intent=dangerous` | `safety_flags`、`safety_blocked`、`safety_notes`、`intent` |
 | `safe_response` | 安全边界回复 | `answer`、`safety_blocked` |
 | `agent` | 绑定工具的模型调用，产生 `AIMessage`；**唯一决策点**（咨询给文本 / 建单调信号工具） | `messages`、`steps_used` |
-| `verify_answer` | 汇总**本轮**引用、套用安全兜底、标记是否验证、兜底写 `intent=consultation` | `answer`、`citations`、`verified`、`intent` |
+| `verify_answer` | 取本轮末段有文本的 AI 消息为答案（含"建议+信号"同消息）、汇总**本轮**引用、套用安全兜底、标记是否验证、兜底写意图 | `answer`、`citations`、`verified`、`intent` |
 
 ## 三、审批图节点
 
 | 节点 | 职责 | 主要输出字段 |
 |---|---|---|
-| `apply_ticket_signal` | 把建单信号里携带的设备号/故障码并入状态，写 `intent=ticket_request`，并将同条消息里的建议文本记入 `answer` | `equipment_id`、`fault_code`、`intent`、`ticket_requested`、`answer` |
+| `apply_ticket_signal` | 在 `verify_answer` 之后执行：把建单信号里携带的设备号/故障码并入状态，写 `intent=ticket_request`（答案/引用已就绪，不再提取） | `equipment_id`、`fault_code`、`intent`、`ticket_requested` |
 | `retrieve_maintenance_docs` | 调用 `RagClient` 检索维修资料 | `retrieved_docs` |
 | `draft_maintenance_ticket` | 结构化模型起草工单；失败则启发式兜底 | `ticket_draft` |
 | `save_ticket_draft` | 落库草稿 + 创建审批记录 | `ticket_id`、`approval_id`、`approval_payload` |

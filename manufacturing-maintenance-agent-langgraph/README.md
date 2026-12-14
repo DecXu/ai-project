@@ -32,21 +32,21 @@
 
 ## 图的结构（完整拓扑）
 
-项目只构建**一张图** `build_main_graph()`，只有一个业务分流点 `route_after_agent`：
+项目只构建**一张图** `build_main_graph()`，先收集证据、统一收尾，再决定是否转审批：
 
 ```text
 START → safety_gate → route_after_safety
                                       ├─[危险/被拦截]→ safe_response → END
-                                      └─[其余]→ agent →(有工具调用)→ tool_node → agent  (循环)
+                                      └─[其余]→ agent →(有只读工具)→ tool_node → agent  (循环)
                                                │
-                                               └─ route_after_agent
-                                                    ├─[调用建单信号工具]→ apply_ticket_signal
-                                                    │     → retrieve_maintenance_docs → draft_maintenance_ticket
-                                                    │     → save_ticket_draft → human_approval(interrupt)
-                                                    │           ├─[批准]→ approve_ticket → finalize → END
-                                                    │           └─[拒绝]→ reject_ticket → finalize → END
-                                                    ├─[其它工具调用]→ tool_node（循环）
-                                                    └─[纯文本/超步数]→ verify_answer → END
+                                               └─[收尾/超步数]→ verify_answer（收集引用 + 安全兜底）
+                                                    └─ route_after_verify
+                                                         ├─[本轮出现过信号]→ apply_ticket_signal
+                                                         │     → retrieve_maintenance_docs → draft_maintenance_ticket
+                                                         │     → save_ticket_draft → human_approval(interrupt)
+                                                         │           ├─[批准]→ approve_ticket → finalize → END
+                                                         │           └─[拒绝]→ reject_ticket → finalize → END
+                                                         └─[无信号]→ END
 ```
 
 ### 节点列表
@@ -57,8 +57,8 @@ START → safety_gate → route_after_safety
 | `safe_response` | 咨询 | 危险请求直接拒绝，返回安全提示 |
 | `agent` | 公共/咨询 | 绑定工具的模型节点；**唯一决策点**（咨询给建议 / 建单调信号工具） |
 | `tool_node` | 咨询 | LangGraph 内置 `ToolNode`，执行只读检索工具 |
-| `verify_answer` | 咨询 | 收集**本轮**工具引用（citations），应用安全策略（LOTO 兜底），兜底写 `intent=consultation` |
-| `apply_ticket_signal` | 审批 | 合并建单信号参数，写 `intent=ticket_request`，捕获同消息建议文本到 `answer` |
+| `verify_answer` | 咨询/收尾 | 取本轮末段有文本的 AI 消息为答案（含"建议+信号"同消息），收集**本轮**工具引用（citations），应用安全策略（LOTO 兜底），`verified` 标记，兜底写意图 |
+| `apply_ticket_signal` | 审批 | 合并建单信号参数，写 `intent=ticket_request`（答案/引用已由 verify_answer 就绪） |
 | `retrieve_maintenance_docs` | 审批 | 调用 RAG 检索维修资料 |
 | `draft_maintenance_ticket` | 审批 | 结构化模型起草 `TicketDraft` 工单草稿 |
 | `save_ticket_draft` | 审批 | 写入业务库（草稿 → 提交审批），创建审批记录 |
@@ -69,11 +69,12 @@ START → safety_gate → route_after_safety
 
 ### 路由函数（条件边）
 
-三个条件路由函数定义在 `app/graph/routers.py`：
+四个条件路由函数定义在 `app/graph/routers.py`：
 
 1. **`route_after_safety`** — `safety_gate` 之后：命中危险/被拦截 → `safe_response`；否则 → `agent`。
-2. **`route_after_agent`** — `agent` 之后（唯一业务分流点）：调用建单信号工具 → `apply_ticket_signal`；另有工具调用 → `tool_node`；达到 `max_steps` 或无工具调用 → `verify_answer`。
-3. **`route_after_approval`** — `human_approval` 恢复后：根据决策 `approved` 进入 `approve_ticket` 或 `reject_ticket`。
+2. **`route_after_agent`** — `agent` 之后：还有只读工具（未达 `max_steps`）→ `tool_node` 继续收集证据；否则收尾 → `verify_answer`。
+3. **`route_after_verify`** — `verify_answer` 之后：本轮出现过建单信号 → `apply_ticket_signal`（混合意图：先答疑再审批）；否则 → `END`。
+4. **`route_after_approval`** — `human_approval` 恢复后：根据决策 `approved` 进入 `approve_ticket` 或 `reject_ticket`。
 
 ## 执行路径（完整场景拆解）
 
@@ -88,7 +89,8 @@ POST /api/agent/run
   → agent: 调用 lookup_fault_code / search_maintenance_docs
   → tool_node: 执行检索，返回证据
   → agent: 基于证据生成回答（不再调用工具）
-  → route_after_agent: 无建单信号 → verify_answer（收集引用 + LOTO 兜底）→ END
+  → route_after_agent: 无工具调用 → verify_answer（收集引用 + LOTO 兜底）
+  → route_after_verify: 无信号 → END
   → 返回 {answer, citations, verified, intent: "consultation", paused: false}
 ```
 
@@ -100,7 +102,8 @@ POST /api/agent/run
 POST /api/agent/run
   → safety_gate: 无危险 → agent
   → agent: 调用 request_maintenance_ticket（信号）
-  → route_after_agent: 命中信号 → apply_ticket_signal
+  → route_after_agent: 收尾 → verify_answer（无建议文本，answer 为空）
+  → route_after_verify: 本轮出现过信号 → apply_ticket_signal
   → retrieve_maintenance_docs → draft_maintenance_ticket → save_ticket_draft
   → human_approval: interrupt(payload) → 图暂停
   → 返回 {paused: true, mode: "approval", approval: {approval_id, ticket_id, payload}}
@@ -115,9 +118,10 @@ POST /api/agent/run
 
 ```
 → agent 在一条消息里同时输出建议文本 + 调用 request_maintenance_ticket
-→ route_after_agent: 命中信号 → apply_ticket_signal（把建议文本记入 answer）
+→ route_after_agent: 收尾 → verify_answer（取建议文本为 answer、收集引用、LOTO 兜底）
+→ route_after_verify: 本轮出现过信号 → apply_ticket_signal
 → 审批分支 … human_approval 暂停
-→ 返回 {answer: "...", mode: "answer_then_approval", paused: true, approval: {...}}
+→ 返回 {answer: "...", citations: [...], verified: true, mode: "answer_then_approval", paused: true, approval: {...}}
 ```
 
 ### 路径 D：危险请求拦截

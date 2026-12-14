@@ -23,7 +23,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.prebuilt import ToolNode
 
 from ..persistence.checkpointer import get_checkpointer
-from ..tools.registry import get_read_tools
+from ..tools.registry import get_read_tools, get_ticket_signal_tool
 from . import nodes, routers
 from . import state as st
 
@@ -38,7 +38,7 @@ def build_main_graph(checkpointer: BaseCheckpointSaver | None = None):
     # 咨询分支
     builder.add_node("safe_response", nodes.safe_response)
     builder.add_node("agent", nodes.agent_node)
-    builder.add_node("tool_node", ToolNode(get_read_tools()))
+    builder.add_node("tool_node", ToolNode(get_read_tools() + [get_ticket_signal_tool()]))
     builder.add_node("verify_answer", nodes.verify_answer)
 
     # 审批分支
@@ -63,19 +63,25 @@ def build_main_graph(checkpointer: BaseCheckpointSaver | None = None):
     )
     builder.add_edge("safe_response", END)
 
-    # 单 Agent 决策：唯一业务分流点
+    # 单 Agent 决策：先保证证据收集，再统一到 verify_answer 收尾
     builder.add_conditional_edges(
         "agent",
         routers.route_after_agent,
         {
             st.ROUTE_TOOL_NODE: "tool_node",
             st.ROUTE_VERIFY: "verify_answer",
-            # 模型调用建单意图信号工具 -> 先并入其参数，再转审批分支（不执行建单）
-            st.ROUTE_APPROVAL_SIGNAL: "apply_ticket_signal",
         },
     )
     builder.add_edge("tool_node", "agent")
-    builder.add_edge("verify_answer", END)
+    # verify 之后：本轮出现过建单信号 -> 转审批（先答疑再审批）；否则结束
+    builder.add_conditional_edges(
+        "verify_answer",
+        routers.route_after_verify,
+        {
+            st.ROUTE_APPROVAL_SIGNAL: "apply_ticket_signal",
+            END: END,
+        },
+    )
 
     # 审批分支：检索 -> 起草 -> 保存 -> 人工审批 -> 收尾
     builder.add_edge("apply_ticket_signal", "retrieve_maintenance_docs")
