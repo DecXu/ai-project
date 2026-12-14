@@ -8,7 +8,6 @@ from app.graph.maintenance_graph import (
     get_task_state,
     resume_approval_task,
     run_entry,
-    start_approval_task,
 )
 from app.tickets.service import TicketService
 
@@ -64,7 +63,7 @@ def test_consultation_unclear_asks_clarification():
 
 
 def test_approval_pause_then_approve(patch_draft_fallback):
-    start = start_approval_task("VMC-01 出现 V101 主轴过载，请创建维修工单", user_id="u1")
+    start = run_entry("VMC-01 出现 V101 主轴过载，请创建维修工单", user_id="u1")
     assert start["paused"] is True
     assert start["status"] == "waiting_approval"
     approval_id = start["approval"]["approval_id"]
@@ -89,7 +88,7 @@ def test_approval_pause_then_approve(patch_draft_fallback):
 
 
 def test_approval_pause_then_reject(patch_draft_fallback):
-    start = start_approval_task("AC-01 出现 A301 排气温度高，请创建维修工单", user_id="u2")
+    start = run_entry("AC-01 出现 A301 排气温度高，请创建维修工单", user_id="u2")
     assert start["paused"] is True
     approval_id = start["approval"]["approval_id"]
     thread_id = start["thread_id"]
@@ -231,19 +230,6 @@ def test_multiturn_session_resets_transient_state(monkeypatch):
     assert turn2["steps_used"] == 0
 
 
-def test_start_approval_task_honors_explicit_equipment(patch_draft_fallback):
-    # 问题本身不含设备号/故障码，但通过参数显式传入，应被采纳到工单草稿
-    result = start_approval_task(
-        "设备有异响，需要安排检修",
-        equipment_id="AC-01",
-        fault_code="A202",
-        user_id="u9",
-    )
-    assert result["paused"] is True
-    assert result["ticket"]["equipment_id"] == "AC-01"
-    assert result["ticket"]["fault_code"] == "A202"
-
-
 def test_signal_carries_equipment_into_ticket(patch_draft_fallback, monkeypatch):
     # 问题文本不含设备号，但模型在建单信号里给出，应被并入工单草稿
     signal = AIMessage(
@@ -268,11 +254,10 @@ def test_signal_carries_equipment_into_ticket(patch_draft_fallback, monkeypatch)
 
 
 def test_approval_decide_idempotent_and_resume_reentrant(patch_draft_fallback):
-    start = start_approval_task("VMC-01 出现 V101 过载，请创建维修工单", user_id="u1")
+    start = run_entry("VMC-01 出现 V101 过载，请创建维修工单", user_id="u1")
     approval_id = start["approval"]["approval_id"]
     thread_id = start["thread_id"]
     ticket_id = start["approval"]["ticket_id"]
-
     # 决策只记录在审批层：此时工单尚未被改成 approved（单一真相源）
     ApprovalService().decide(
         approval_id, ApprovalRequest(approved=True, reason="同意", approver="张工")

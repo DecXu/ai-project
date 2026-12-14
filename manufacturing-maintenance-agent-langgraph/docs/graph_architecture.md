@@ -23,7 +23,6 @@ START → request_intake → safety_gate → route_entry
 - 判断依据就是 `request_intake` 里的意图分类（`classify_intent`：危险 > 工单 > 咨询 > 信息不足）。
 - 运行期只维护一个**超集状态** `MaintenanceState`，所有分支共用 `request_intake` / `safety_gate`。
 - 咨询问题直接给出回答；命中工单意图时进入审批分支并在 `human_approval` 暂停。
-- `/api/tasks` 通过 `force_intent=ticket_request` 强制走审批（不依赖问题措辞）。
 
 ## 混合意图："怎么办？同时帮我建工单"
 
@@ -31,7 +30,6 @@ START → request_intake → safety_gate → route_entry
 
 - **纯工单**（要建单、但不问"怎么办"）：`route_entry → retrieve_maintenance_docs`，直接审批。
 - **咨询+工单**（既有"怎么办"又要建单）：`route_entry → agent` **先答疑** → `verify_answer` 产出 `answer` → `route_final` 检测到 `ticket_requested` 后**转入审批分支暂停**。一次请求同时返回"答案 + 待审批工单"（`mode=answer_then_approval`）。
-- **强制审批**（`/api/tasks`）：`force_intent=ticket_request`，跳过答疑直接审批。
 
 ## 咨询分支节点要点
 

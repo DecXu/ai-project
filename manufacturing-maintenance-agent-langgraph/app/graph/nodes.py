@@ -24,31 +24,33 @@ from ..tickets.service import TicketService
 from ..tools.equipment_tools import get_equipment_profile
 from ..tools.fault_tools import lookup_fault_code
 from ..tools.knowledge_tools import search_maintenance_docs
+from ..tools.registry import get_read_tools, get_ticket_signal_tool
 from ..tools.ticket_tools import request_maintenance_ticket
 from . import state as st
 
 logger = logging.getLogger(__name__)
 
-# 可被 ToolNode 真正执行的只读检索工具（不含任何写库动作）
+# 可被 ToolNode 真正执行的只读检索工具（原生实现，保留向后兼容引用；
+# 实际绑定集合由 tools_backend 开关在运行时决定，见 tools/registry.py）
 READ_TOOLS = [
     get_equipment_profile,
     lookup_fault_code,
     search_maintenance_docs,
 ]
 
-# 建单意图信号工具：agent 调用它只会触发"路由进审批分支"，不会执行建单
+# 建单意图信号工具（原生实现，保留向后兼容引用）
 TICKET_SIGNAL_TOOL = request_maintenance_ticket
 
 
 def agent_tools(enable_ticket_signal: bool = False) -> list:
-    """返回绑定给 agent 的工具集合。
+    """返回绑定给 agent 的工具集合（按 TOOL_BACKEND 选择原生 / MCP 实现）。
 
     统一入口（enable_ticket_signal=True）额外绑定建单意图信号工具，
     使 LLM 能在对话中识别"用户想建单"并把控制权交回图的审批分支。
     """
-    tools = list(READ_TOOLS)
+    tools = list(get_read_tools())
     if enable_ticket_signal:
-        tools.append(TICKET_SIGNAL_TOOL)
+        tools.append(get_ticket_signal_tool())
     return tools
 
 SYSTEM_PROMPT = """你是制造业设备维修助手，服务车间设备工程师与维修班组。
@@ -132,15 +134,7 @@ def request_intake(state: dict) -> dict:
     equipment_id = state.get("equipment_id") or extracted_eq
     fault_code = state.get("fault_code") or extracted_fc
     intent, repair_intent = classify_intent(question, equipment_id, fault_code)
-    forced = state.get("force_intent")
-    if forced in {
-        st.INTENT_CONSULTATION,
-        st.INTENT_TICKET,
-        st.INTENT_DANGEROUS,
-        st.INTENT_UNCLEAR,
-    }:
-        intent = forced
-    ticket_requested = safety.wants_ticket(question) or forced == st.INTENT_TICKET
+    ticket_requested = safety.wants_ticket(question)
     wants_guidance = safety.asks_for_guidance(question)
     return {
         "intent": intent,

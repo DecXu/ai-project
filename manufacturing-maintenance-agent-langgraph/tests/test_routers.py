@@ -16,13 +16,6 @@ def test_route_entry_mixed_intent_goes_agent_first():
     assert out == st.ROUTE_AGENT
 
 
-def test_route_entry_forced_ticket_goes_approval():
-    out = routers.route_entry(
-        {"intent": st.INTENT_TICKET, "force_intent": st.INTENT_TICKET, "wants_guidance": True}
-    )
-    assert out == st.ROUTE_APPROVAL_ENTRY
-
-
 def test_route_entry_consultation_goes_agent():
     assert routers.route_entry({"intent": st.INTENT_CONSULTATION, "ticket_requested": False}) == st.ROUTE_AGENT
 

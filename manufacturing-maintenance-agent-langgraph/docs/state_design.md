@@ -10,7 +10,6 @@
 | `session_id` / `thread_id` | str | 会话标识（也是 Checkpointer 的 thread_id） |
 | `user_id` | str | 调用者 |
 | `model` / `max_steps` | str \| int | 模型别名与最大推理步数 |
-| `force_intent` | str | 强制意图（`/api/tasks` 强制走审批） |
 | `ticket_signal_enabled` | bool | 是否给 agent 绑定建单意图信号工具 |
 | `intent` | str | `consultation` / `ticket_request` / `dangerous` / `unclear` |
 | `equipment_id` / `fault_code` | str \| None | intake 抽取的设备号与故障码 |

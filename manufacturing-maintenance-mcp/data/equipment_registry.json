@@ -1,0 +1,64 @@
+{
+  "VMC-01": {
+    "equipment_id": "VMC-01",
+    "name": "数控立式加工中心",
+    "type": "数控加工设备",
+    "model": "VMC-850",
+    "manufacturer": "示例机床股份有限公司",
+    "location": "1号车间 A区",
+    "status": "运行中",
+    "critical": true,
+    "operating_params": {
+      "主轴最高转速": "8000 rpm",
+      "X/Y/Z 行程": "800 / 500 / 550 mm",
+      "冷却方式": "主轴油冷 + 切削液冷却"
+    },
+    "common_fault_codes": {
+      "V101": "主轴驱动过载报警",
+      "V102": "伺服轴跟随误差超限",
+      "V205": "刀库换刀定位失败"
+    },
+    "related_docs": ["OP-001", "MT-001", "FC-001", "SOP-M01", "SOP-M04"],
+    "maintenance_notes": "涉及主轴、驱动与刀库的维修前必须先执行能源隔离与挂牌上锁(LOTO)。"
+  },
+  "AC-01": {
+    "equipment_id": "AC-01",
+    "name": "螺杆式空压机",
+    "type": "动力设备",
+    "model": "AC-75",
+    "manufacturer": "示例压缩机有限公司",
+    "location": "动力站",
+    "status": "运行中",
+    "critical": true,
+    "operating_params": {
+      "额定排气压力": "0.7 MPa",
+      "排气量": "10 m³/min"
+    },
+    "common_fault_codes": {
+      "A301": "排气温度过高",
+      "A310": "油压过低"
+    },
+    "related_docs": ["OP-003", "MT-003", "FC-003", "SOP-M01", "SOP-M04"],
+    "maintenance_notes": "检修前泄压并执行 LOTO，严禁带压拆卸。"
+  },
+  "IMM-01": {
+    "equipment_id": "IMM-01",
+    "name": "伺服注塑成型机",
+    "type": "成型设备",
+    "model": "IMM-260",
+    "manufacturer": "示例注塑机有限公司",
+    "location": "2号车间 B区",
+    "status": "运行中",
+    "critical": false,
+    "operating_params": {
+      "锁模力": "2600 kN",
+      "射出压力": "180 MPa"
+    },
+    "common_fault_codes": {
+      "I210": "料筒温度异常",
+      "I233": "液压系统压力不足"
+    },
+    "related_docs": ["OP-002", "MT-002", "FC-002", "SOP-M01", "SOP-M04"],
+    "maintenance_notes": "检修加热料筒前须断电降温并执行 LOTO。"
+  }
+}

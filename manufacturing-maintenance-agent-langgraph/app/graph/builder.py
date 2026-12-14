@@ -13,6 +13,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.prebuilt import ToolNode
 
 from ..persistence.checkpointer import get_checkpointer
+from ..tools.registry import get_read_tools
 from . import nodes, routers
 from . import state as st
 
@@ -37,7 +38,7 @@ def build_main_graph(checkpointer: BaseCheckpointSaver | None = None):
     builder.add_node("ask_clarification", nodes.ask_clarification)
     builder.add_node("safe_response", nodes.safe_response)
     builder.add_node("agent", nodes.agent_node)
-    builder.add_node("tool_node", ToolNode(nodes.READ_TOOLS))
+    builder.add_node("tool_node", ToolNode(get_read_tools()))
     builder.add_node("verify_answer", nodes.verify_answer)
 
     # 审批分支

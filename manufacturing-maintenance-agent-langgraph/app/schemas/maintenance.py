@@ -46,28 +46,6 @@ class AgentResponse(BaseModel):
     final_message: str = ""
 
 
-class TaskStartRequest(BaseModel):
-    """工单审批工作流请求：起草维修工单并等待人工审批。"""
-
-    question: str = Field(min_length=1, max_length=2000)
-    thread_id: str | None = Field(default=None, max_length=100)
-    equipment_id: str | None = Field(default=None, max_length=50)
-    fault_code: str | None = Field(default=None, max_length=50)
-    model: str | None = None
-    user_id: str = Field(default="anonymous", max_length=100)
-
-
-class TaskResponse(BaseModel):
-    thread_id: str
-    status: str
-    kind: str = "ticket_approval"
-    question: str = ""
-    ticket: dict | None = None
-    approval: dict | None = None
-    final_message: str = ""
-    paused: bool = False
-
-
 class HealthResponse(BaseModel):
     status: str
     app: str

@@ -1,8 +1,8 @@
 """维护任务编排入口。
 
 对外提供**统一入口** ``run_entry``：同一个问题先做意图判断，再自动分流到
-咨询分支或工单审批分支。另提供 ``start_approval_task``（强制审批）、
-``resume_approval_task``（恢复审批）、``get_task_state``（查询现场）等便捷函数。
+咨询分支或工单审批分支。另提供 ``resume_approval_task``（恢复审批）、
+``get_task_state``（查询现场）等便捷函数。
 
 所有入口都使用同一张 ``build_main_graph``（超集状态 MaintenanceState），
 启动/恢复共用同一张图，保证 Checkpointer 现场一致。
@@ -56,11 +56,9 @@ def _messages_for(config: dict, question: str, graph) -> list[Any]:
     return [SystemMessage(content=system), HumanMessage(content=question)]
 
 
-def _preview_intent(question: str, force_intent: str | None) -> str:
+def _preview_intent(question: str) -> str:
     equipment_id, fault_code = nodes.extract_equipment_and_fault(question)
     intent, _ = nodes.classify_intent(question, equipment_id, fault_code)
-    if force_intent:
-        return force_intent
     return intent
 
 
@@ -111,15 +109,12 @@ def run_entry(
     user_id: str = "anonymous",
     alias: str | None = None,
     max_steps: int | None = None,
-    force_intent: str | None = None,
     thread_id: str | None = None,
-    equipment_id: str | None = None,
-    fault_code: str | None = None,
 ) -> dict[str, Any]:
     settings = get_settings()
     # 意图分类的单一来源是 nodes.classify_intent；这里只为"进图前"决定 thread/kind
     # 先做一次预览（进入图后 request_intake 会基于 state 再做一次，二者规则一致）。
-    intent_preview = _preview_intent(question, force_intent)
+    intent_preview = _preview_intent(question)
     is_ticket = intent_preview == st.INTENT_TICKET
 
     # 审批（含混合意图的审批段）一律用独立 task thread：
@@ -130,10 +125,8 @@ def run_entry(
     )
     kind = "ticket_approval" if is_ticket else "consultation"
 
-    # 显式传入优先，否则从当前问题抽取（不要沿用上一轮留在状态里的旧值）
-    extracted_eq, extracted_fc = nodes.extract_equipment_and_fault(question)
-    eq = equipment_id or extracted_eq
-    fc = fault_code or extracted_fc
+    # 从当前问题抽取（不要沿用上一轮留在状态里的旧值）
+    eq, fc = nodes.extract_equipment_and_fault(question)
 
     graph = get_main_graph()
     config = _config(thread_id)
@@ -157,7 +150,6 @@ def run_entry(
         "user_id": user_id,
         "model": alias,
         "max_steps": max_steps or settings.agent_max_steps,
-        "force_intent": force_intent,
         # 统一入口允许 agent 通过建单意图信号工具，把控制权交回审批分支
         "ticket_signal_enabled": True,
         # 每轮重置"派生 / 临时"字段：多轮复用同一 thread 时避免上一轮的值串味
@@ -220,29 +212,6 @@ def run_entry(
         state=state,
         paused=paused,
         alias=alias,
-    )
-
-
-# --------------------------------------------------------------------------- #
-# 强制发起工单审批（不做意图判断）
-# --------------------------------------------------------------------------- #
-def start_approval_task(
-    question: str,
-    thread_id: str | None = None,
-    equipment_id: str | None = None,
-    fault_code: str | None = None,
-    user_id: str = "anonymous",
-    alias: str | None = None,
-) -> dict[str, Any]:
-    return run_entry(
-        question=question,
-        session_id=thread_id or "default",
-        user_id=user_id,
-        alias=alias,
-        force_intent=st.INTENT_TICKET,
-        thread_id=thread_id,
-        equipment_id=equipment_id,
-        fault_code=fault_code,
     )
 
 

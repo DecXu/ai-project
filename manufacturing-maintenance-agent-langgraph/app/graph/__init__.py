@@ -5,7 +5,6 @@ from .maintenance_graph import (
     get_task_state,
     resume_approval_task,
     run_entry,
-    start_approval_task,
 )
 
 __all__ = [
@@ -14,5 +13,4 @@ __all__ = [
     "get_task_state",
     "resume_approval_task",
     "run_entry",
-    "start_approval_task",
 ]

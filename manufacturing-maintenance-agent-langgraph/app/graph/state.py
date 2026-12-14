@@ -46,8 +46,6 @@ class MaintenanceState(TypedDict, total=False):
     user_id: str
     model: str | None
     max_steps: int
-    # 指定意图可强制分支（例如 /api/tasks 强制走审批）
-    force_intent: str
     # 是否允许 agent 绑定"建单意图信号"工具（统一入口为 True）
     ticket_signal_enabled: bool
 

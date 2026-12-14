@@ -17,9 +17,6 @@ def route_entry(state: st.MaintenanceState) -> str:
         return st.ROUTE_SAFE_RESPONSE
     if intent == st.INTENT_UNCLEAR:
         return st.ROUTE_ASK_CLARIFICATION
-    # 强制审批（/api/tasks）：不做答疑，直接进审批
-    if state.get("force_intent") == st.INTENT_TICKET:
-        return st.ROUTE_APPROVAL_ENTRY
     if state.get("ticket_requested"):
         # 混合意图：既有咨询("该怎么办")又要建单 -> 先到 agent 答疑，再由 verify_answer 转入审批
         if state.get("wants_guidance"):

@@ -11,7 +11,6 @@
 | `safety_blocked == True` | `safe_response` |
 | `intent == dangerous` | `safe_response` |
 | `intent == unclear` | `ask_clarification` |
-| `force_intent == ticket_request`（/api/tasks 强制） | `retrieve_maintenance_docs` |
 | `ticket_requested == True` 且 `wants_guidance == True`（混合） | `agent`（先答疑） |
 | `ticket_requested == True`（纯工单） | `retrieve_maintenance_docs`（直接审批） |
 | 其他 | `agent` |
