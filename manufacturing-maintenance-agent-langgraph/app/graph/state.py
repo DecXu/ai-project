@@ -56,8 +56,6 @@ class MaintenanceState(TypedDict, total=False):
     intent: str
     equipment_id: str | None
     fault_code: str | None
-    # 是否含建单意图（由 apply_ticket_signal 在命中建单信号时置位）
-    ticket_requested: bool
 
     # 安全
     safety_flags: list[str]

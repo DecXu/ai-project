@@ -13,7 +13,7 @@
 
 - **预览是被逼出来的**：`thread_id`（Checkpointer 的现场地址）必须在 `graph.invoke` 之前定死，而选 thread 又依赖"是不是工单"，但真正的意图判定在图里。于是只能在图外先跑一遍规则——这就是预览存在的唯一理由。**thread 归属依赖意图 → 意图必须提前 → 被迫预览**，三者是一条链。
 - **确定性规则易误判**：如"帮我登记一下，安排维修"不含"工单"等词，会被判成咨询，进不了审批。
-- **混合意图要绕**：靠 `ticket_requested` / `wants_guidance` + `route_final` 额外判断"答完是否还要建单"，逻辑分散。
+- **混合意图要绕**：靠 `ticket_requested` / `wants_guidance` + `route_final` 额外判断"答完是否还要建单"，逻辑分散（这些旧字段/路由已在重构中移除，此处仅记录问题来源）。
 
 ## 二、重构目标
 
@@ -67,7 +67,7 @@ START → safety_gate → route_after_safety
 |---|---|
 | `app/graph/maintenance_graph.py` | 删除 `_preview_intent`；每次请求独立 `thread_id`（不再依赖意图/暂停态）；连续性由 `SessionMemoryService` 显式搬运 transcript；`kind` 改为 invoke 之后按真实结果回填 |
 | `app/services/memory_service.py` | 新增：按 `session_id` 维护问答 transcript（`session_memory` 表），进门拼进输入、结束回写 |
-| `app/graph/nodes.py` | 移除 `request_intake`（改由入口抽取设备号/故障码）与 `classify_intent`/`ask_clarification`；`safety_gate` 命中即写 `intent=dangerous`；`verify_answer` 取本轮末段有文本的 AI 消息为答案（含"建议+信号"同消息）、引用只统计**本轮**（最后一条人类消息之后，避免多轮串味）、有建议文本时套 LOTO 兜底、意图兜底（本轮有信号→`ticket_request`，否则 `consultation`）；`apply_ticket_signal` 只并入信号参数并写 `intent=ticket_request`（答案/引用已由 verify 就绪）；System Prompt 改为"二选一出口" |
+| `app/graph/nodes.py` | 移除 `request_intake`（改由入口抽取设备号/故障码）与 `classify_intent`/`ask_clarification`；`safety_gate` 命中即写 `intent=dangerous`；`verify_answer` 取本轮末段有文本的 AI 消息为答案（含"建议+信号"同消息）、引用只统计**本轮**（最后一条人类消息之后，避免多轮串味）、有建议文本时套 LOTO 兜底、意图兜底（本轮有信号→`ticket_request`，否则 `consultation`）；`apply_ticket_signal` 只并入信号参数（`intent` 由 verify 写入并驱动路由，节点不再重复写；答案/引用也已由 verify 就绪）；System Prompt 改为"二选一出口" |
 | `app/graph/routers.py` | 删除 `route_entry` / `route_final`；新增 `route_after_safety`；`route_after_agent` 负责"继续收集 / 收尾"，新增 `route_after_verify` 负责"收尾后是否转审批"（保证咨询建议在审批前先产出） |
 | `app/graph/builder.py` | 重构图：START→safety_gate→agent；`verify_answer` 直接到 END |
 | `app/graph/state.py` | 更新文档说明（意图在运行期由节点写入） |
@@ -87,7 +87,7 @@ START → safety_gate → route_after_safety
 ```bash
 cd manufacturing-maintenance-agent-langgraph
 python3.11 -m pytest tests -q
-# 39 passed
+# 38 passed
 ```
 
 覆盖：咨询工具循环、危险拒绝（且不触发模型调用）、澄清由 Agent 处理、纯工单/混合意图暂停与恢复、建单信号携带设备号、**thread 不复用但历史连续的职责分离**、多轮临时状态隔离、审批幂等与可重入恢复。

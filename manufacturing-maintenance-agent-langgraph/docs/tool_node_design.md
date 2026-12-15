@@ -36,7 +36,7 @@
 
 | 节点 | 职责 | 主要输出字段 |
 |---|---|---|
-| `apply_ticket_signal` | 在 `verify_answer` 之后执行：把建单信号里携带的设备号/故障码并入状态，写 `intent=ticket_request`（答案/引用已就绪，不再提取） | `equipment_id`、`fault_code`、`intent`、`ticket_requested` |
+| `apply_ticket_signal` | 在 `verify_answer` 之后执行：把建单信号里携带的设备号/故障码并入状态（信号带了就覆盖入口抽取值，没带则保留）；`intent` 已由 `verify_answer` 写好并驱动路由，此处不再重复写 | `equipment_id`、`fault_code` |
 | `retrieve_maintenance_docs` | 调用 `RagClient` 检索维修资料 | `retrieved_docs` |
 | `draft_maintenance_ticket` | 结构化模型起草工单；失败则启发式兜底 | `ticket_draft` |
 | `save_ticket_draft` | 落库草稿 + 创建审批记录 | `ticket_id`、`approval_id`、`approval_payload` |

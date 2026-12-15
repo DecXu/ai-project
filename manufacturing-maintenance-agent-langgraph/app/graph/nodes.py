@@ -223,10 +223,11 @@ def verify_answer(state: dict) -> dict:
 # 审批图节点
 # --------------------------------------------------------------------------- #
 def apply_ticket_signal(state: dict) -> dict:
-    """把模型"建单意图信号"里携带的设备号/故障码并入状态，并标记为工单意图。
+    """把模型"建单意图信号"里携带的设备号/故障码并入状态。
 
-    在 `verify_answer` 之后执行，此前的答案/引用/安全兜底已就绪，这里只补齐
-    工单意图与参数（不再重复提取答案）。
+    在 `verify_answer` 之后执行，此前的答案/引用/安全兜底已就绪；进入本节点时
+    `intent` 已是 `ticket_request`（由 `verify_answer` 写入并驱动路由），这里只补齐
+    建单参数，不再重复写意图、也不再提取答案。
     """
     messages = state.get("messages") or []
 
@@ -236,10 +237,7 @@ def apply_ticket_signal(state: dict) -> dict:
     )
     turn = messages[last_human_idx + 1:] if last_human_idx >= 0 else messages
 
-    updates: dict[str, Any] = {
-        "intent": st.INTENT_TICKET,
-        "ticket_requested": True,
-    }
+    updates: dict[str, Any] = {}
 
     # 合并建单信号参数（扫本轮所有消息里的信号调用）
     for message in turn:

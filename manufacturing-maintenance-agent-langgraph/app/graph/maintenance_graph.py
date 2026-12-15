@@ -166,7 +166,6 @@ def run_entry(
         "safety_blocked": False,
         "safety_notes": [],
         "retrieved_docs": [],
-        "ticket_requested": False,
         # 对话连续性：由 session transcript 显式搬运，不依赖 thread 复用
         "messages": _build_messages(session_id, question),
     }

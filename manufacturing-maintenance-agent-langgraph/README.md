@@ -58,7 +58,7 @@ START → safety_gate → route_after_safety
 | `agent` | 公共/咨询 | 绑定工具的模型节点；**唯一决策点**（咨询给建议 / 建单调信号工具） |
 | `tool_node` | 咨询 | LangGraph 内置 `ToolNode`，执行只读检索工具 |
 | `verify_answer` | 咨询/收尾 | 取本轮末段有文本的 AI 消息为答案（含"建议+信号"同消息），收集**本轮**工具引用（citations），应用安全策略（LOTO 兜底），`verified` 标记，兜底写意图 |
-| `apply_ticket_signal` | 审批 | 合并建单信号参数，写 `intent=ticket_request`（答案/引用已由 verify_answer 就绪） |
+| `apply_ticket_signal` | 审批 | 合并建单信号参数（信号带了就覆盖入口抽取值，没带则保留）；`intent` 已由 verify_answer 写入并驱动路由，此处不再重复写 |
 | `retrieve_maintenance_docs` | 审批 | 调用 RAG 检索维修资料 |
 | `draft_maintenance_ticket` | 审批 | 结构化模型起草 `TicketDraft` 工单草稿 |
 | `save_ticket_draft` | 审批 | 写入业务库（草稿 → 提交审批），创建审批记录 |

@@ -11,9 +11,8 @@
 | `user_id` | str | 调用者 |
 | `model` / `max_steps` | str \| int | 模型别名与最大推理步数 |
 | `ticket_signal_enabled` | bool | 是否给 agent 绑定建单意图信号工具 |
-| `intent` | str | `consultation` / `ticket_request` / `dangerous`（**运行期由节点写入**：safety_gate 写 dangerous、verify_answer 兜底〔本轮有信号→ticket_request，否则 consultation〕、apply_ticket_signal 写 ticket_request；不再进门预览） |
-| `equipment_id` / `fault_code` | str \| None | 入口 `run_entry` 抽取的设备号与故障码 |
-| `ticket_requested` | bool | 是否含建单意图（由 `apply_ticket_signal` 在命中建单信号时置位） |
+| `intent` | str | `consultation` / `ticket_request` / `dangerous`（**运行期由节点写入**：safety_gate 写 dangerous、verify_answer 兜底〔本轮有信号→ticket_request，否则 consultation〕；这是审批分流的**单一真相源**，`apply_ticket_signal` 不再重复写；不再进门预览） |
+| `equipment_id` / `fault_code` | str \| None | 入口 `run_entry` 正则抽取；审批分支 `apply_ticket_signal` 若信号工具带了值则覆盖 |
 | `safety_flags` / `safety_blocked` / `safety_notes` | list / bool / list | 安全筛查结果 |
 | `messages` | `Annotated[list[AnyMessage], add_messages]` | 对话消息，**带归约器** |
 | `steps_used` | int | 模型调用次数（步数控制） |

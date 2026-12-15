@@ -124,7 +124,7 @@ START → safety_gate → route_after_safety
 | `agent` | 公共/咨询 | 绑定工具的模型节点；**唯一决策点**（咨询给文本 / 建单调信号工具） |
 | `tool_node` | 咨询 | LangGraph 内置 `ToolNode`，执行只读检索工具 |
 | `verify_answer` | 咨询/收尾 | 取本轮末段有文本的 AI 消息为答案（含"建议+信号"同消息）、收集**本轮**工具引用（citations）、应用安全策略（LOTO 兜底）、`verified` 标记、兜底写意图 |
-| `apply_ticket_signal` | 审批 | 合并建单信号参数，写 `intent=ticket_request`（答案/引用已由 verify_answer 就绪） |
+| `apply_ticket_signal` | 审批 | 合并建单信号参数（信号带了就覆盖入口抽取值，没带则保留）；`intent` 已由 verify_answer 写入并驱动路由，此处不再重复写 |
 | `retrieve_maintenance_docs` | 审批 | 调用 RAG 检索维修资料 |
 | `draft_maintenance_ticket` | 审批 | 结构化模型起草 `TicketDraft` 工单草稿 |
 | `save_ticket_draft` | 审批 | 写入业务库（草稿 → 提交审批），创建审批记录 |
@@ -178,7 +178,7 @@ START → safety_gate → route_after_safety
 
 **`apply_ticket_signal` → `retrieve_maintenance_docs` → `draft_maintenance_ticket` → `save_ticket_draft` → `human_approval`**
 
-- **`apply_ticket_signal`**：把模型"建单意图信号"工具携带的 `equipment_id/fault_code` 并入状态，写 `intent=ticket_request`；若同条消息还带建议文本，记入 `answer`（支撑混合意图）。
+- **`apply_ticket_signal`**：把模型"建单意图信号"工具携带的 `equipment_id/fault_code` 并入状态（信号带了就覆盖入口抽取值，没带则保留）。`intent` 已由 `verify_answer` 写入并驱动路由，此处不再重复写。
 - **`retrieve_maintenance_docs`**：调用 `RagClient().search()` 检索维修资料。
 - **`draft_maintenance_ticket`**：`build_structured_model(TicketDraft)` + `with_structured_output` 结构化起草；失败回退启发式草稿 `_heuristic_draft`。
 - **`save_ticket_draft`**：写业务库（`TicketService` 创建并提交审批 + `ApprovalService` 创建审批记录），返回 `ticket_id`、`approval_id`、`approval_payload`。**写库放在 interrupt 上游，保证恢复时幂等不重复建单。**
