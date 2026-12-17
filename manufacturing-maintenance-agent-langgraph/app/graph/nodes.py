@@ -24,7 +24,7 @@ from ..approval.service import ApprovalService
 from ..safety import rules as safety
 from ..schemas.tools import SearchArgs
 from ..services.model_factory import build_structured_model, build_tool_model
-from ..services.rag_client import RagClient
+from ..services.rag_client import get_rag_client
 from ..tickets.schemas import TicketDraft
 from ..tickets.service import TicketService
 from ..tools.registry import get_read_tools, get_ticket_signal_tool
@@ -259,7 +259,7 @@ def retrieve_maintenance_docs(state: dict) -> dict:
     question = state.get("question", "")
     query = f"{equipment_id} {fault_code} 维修 故障 原因 处理 安全措施 {question}".strip()
     args = SearchArgs(query=query, top_k=5)
-    docs = RagClient().search(args.query, args.top_k, args.doc_type, args.equipment_type)
+    docs = get_rag_client().search(args.query, args.top_k, args.doc_type, args.equipment_type)
     return {"retrieved_docs": docs}
 
 

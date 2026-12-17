@@ -9,23 +9,27 @@ from typing import Any
 from langchain.tools import tool
 
 from ..schemas.tools import EquipmentArgs, FaultArgs, SearchArgs
-from .mcp_client import get_mcp_client
+from .mcp_client import get_mcp_client, normalize_tool_result
 
 
 @tool("get_equipment_profile", args_schema=EquipmentArgs)
 def get_equipment_profile(equipment_id: str) -> dict[str, Any]:
     """查询设备台账，包括设备名称、状态、常见故障码与关联文档。"""
-    return get_mcp_client().call_tool(
-        "get_equipment_profile", {"equipment_id": equipment_id}
+    return normalize_tool_result(
+        get_mcp_client().call_tool(
+            "get_equipment_profile", {"equipment_id": equipment_id}
+        )
     )
 
 
 @tool("lookup_fault_code", args_schema=FaultArgs)
 def lookup_fault_code(equipment_id: str, fault_code: str) -> dict[str, Any]:
     """查询指定设备故障代码的含义和处理依据；设备或代码未验证时明确返回未找到。"""
-    return get_mcp_client().call_tool(
-        "lookup_fault_code",
-        {"equipment_id": equipment_id, "fault_code": fault_code},
+    return normalize_tool_result(
+        get_mcp_client().call_tool(
+            "lookup_fault_code",
+            {"equipment_id": equipment_id, "fault_code": fault_code},
+        )
     )
 
 
@@ -37,14 +41,16 @@ def search_maintenance_docs(
     top_k: int = 5,
 ) -> dict[str, Any]:
     """检索维修手册、操作手册、SOP、故障代码和 FAQ，返回含来源页码的原始证据。"""
-    return get_mcp_client().call_tool(
-        "search_maintenance_docs",
-        {
-            "query": query,
-            "equipment_type": equipment_type,
-            "doc_type": doc_type,
-            "top_k": top_k,
-        },
+    return normalize_tool_result(
+        get_mcp_client().call_tool(
+            "search_maintenance_docs",
+            {
+                "query": query,
+                "equipment_type": equipment_type,
+                "doc_type": doc_type,
+                "top_k": top_k,
+            },
+        )
     )
 
 
@@ -57,9 +63,11 @@ def request_maintenance_ticket(
     注意：本工具只登记"建单意图"，**不会直接创建工单**。系统会据此把会话转入
     "检索资料 → 起草工单 → 人工审批"的正式流程，由审批通过后才真正建单。
     """
-    return get_mcp_client().call_tool(
-        "request_maintenance_ticket",
-        {"equipment_id": equipment_id, "fault_code": fault_code, "reason": reason},
+    return normalize_tool_result(
+        get_mcp_client().call_tool(
+            "request_maintenance_ticket",
+            {"equipment_id": equipment_id, "fault_code": fault_code, "reason": reason},
+        )
     )
 
 

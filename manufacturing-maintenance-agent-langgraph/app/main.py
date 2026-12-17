@@ -13,10 +13,12 @@ from .persistence.database import ensure_schema
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     yield
-    # 应用关闭：释放 MCP 客户端长连接与后台线程
+    # 应用关闭：释放 MCP 客户端长连接与后台线程、RAG HTTP 连接池
+    from .services.rag_client import reset_rag_client
     from .tools.mcp_client import reset_mcp_client
 
     reset_mcp_client()
+    reset_rag_client()
 
 
 def create_app() -> FastAPI:

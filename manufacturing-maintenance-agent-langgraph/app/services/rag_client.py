@@ -6,9 +6,11 @@
 auto 会先试 http，失败再回退 simulated。
 """
 
+import atexit
 import json
 import logging
 import re
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -37,6 +39,22 @@ class RagClient:
         self._sim_docs = (
             self._load_json(self.settings.resolved_simulated_docs_path) or []
         )
+
+    # ---- 生命周期：确保内部 httpx.Client 被正确关闭，避免连接泄漏 ----
+    def close(self) -> None:
+        """关闭底层 HTTP 连接池（幂等）。"""
+        client, self._http_client = self._http_client, None
+        if client is not None:
+            try:
+                client.close()
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("关闭 RAG HTTP 客户端失败：%s", exc)
+
+    def __enter__(self) -> "RagClient":
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        self.close()
 
     @staticmethod
     def _load_json(path: Path) -> Any:
@@ -201,3 +219,34 @@ class RagClient:
             }
             for score, doc in scored[:top_k]
         ]
+
+
+# --------------------------------------------------------------------------- #
+# 进程内单例：复用同一 httpx.Client，避免每次调用 RagClient() 都新建且
+# 永不关闭的连接池；进程退出时统一 close。
+# --------------------------------------------------------------------------- #
+_instance: RagClient | None = None
+_instance_lock = threading.Lock()
+
+
+def get_rag_client(settings: Settings | None = None) -> RagClient:
+    """返回进程内共享的 RagClient 单例（复用同一底层 HTTP 客户端）。"""
+    global _instance
+    settings = settings or get_settings()
+    with _instance_lock:
+        if _instance is None:
+            _instance = RagClient(settings=settings)
+            atexit.register(_instance.close)
+        return _instance
+
+
+def reset_rag_client() -> None:
+    """关闭并清空单例（测试 / 运行时切换 RAG 后端时使用）。"""
+    global _instance
+    with _instance_lock:
+        if _instance is not None:
+            try:
+                _instance.close()
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("重置 RAG 客户端失败：%s", exc)
+        _instance = None

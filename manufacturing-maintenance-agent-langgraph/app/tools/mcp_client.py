@@ -15,6 +15,7 @@ import json
 import logging
 import os
 import threading
+from contextlib import AsyncExitStack
 from typing import Any
 
 from ..config import get_settings
@@ -104,8 +105,6 @@ class McpToolClient:
                 pass
 
     async def _main(self) -> None:
-        from contextlib import AsyncExitStack
-
         self._stop_event = asyncio.Event()
         async with AsyncExitStack() as stack:
             session = await self._open_session(stack)
@@ -181,6 +180,40 @@ class McpToolClient:
             if text is not None:
                 parts.append(str(text))
         return "".join(parts)
+
+
+def normalize_tool_result(result: Any) -> dict[str, Any]:
+    """把 MCP 服务的原始返回统一为与原生工具一致的结构：
+
+        {"success": bool, "count": int, "results": list, ...原始其他字段}
+
+    原生工具（knowledge_tools / fault_tools / search_maintenance_docs）均返回
+    含 ``success`` 与 ``results`` 的 dict；MCP 服务返回可能是结构化 dict、
+    也可能是 JSON 文本或纯文本。本函数做兜底归一，保证图节点（尤其是
+    ``verify_answer`` 里的引用收集）在 MCP 模式下不会因缺少 ``results``
+    而丢失来源证据。
+    """
+    structured = getattr(result, "structured_content", None)
+    if isinstance(structured, dict):
+        data = dict(structured)
+    else:
+        text = McpToolClient._text(result)
+        try:
+            data = json.loads(text) if text else {}
+        except ValueError:
+            data = {"content": text} if text else {}
+    if not isinstance(data, dict):
+        data = {"content": str(data)}
+
+    # 兜底成功标志：MCP 无 is_error 且非空即视为成功
+    success = bool(data.get("success", data and not data.get("error")))
+    results = data.get("results")
+    if not isinstance(results, list):
+        results = []
+    data["success"] = success
+    data["results"] = results
+    data.setdefault("count", len(results))
+    return data
 
 
 # --------------------------------------------------------------------------- #
