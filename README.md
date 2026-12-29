@@ -1,205 +1,204 @@
-# AI Learning
+# AI Project
 
 ## 项目简介
 
-这是我的 AI 应用开发学习项目。
+这是一个 AI 应用开发项目集合，围绕大模型 API 能力封装、结构化输出、RAG 检索增强、Agent 编排与工具调用、MCP 协议以及前端集成，落地了多个可直接运行的 AI 应用：
 
-通过持续学习 Python、Prompt Engineering、LLM API 和 AI 工作流，逐步掌握 AI 工具的应用与开发能力。
+- **制造业设备维修系列**：从知识库 RAG（1.0 / 2.0）到 Agent（手写循环 → LangChain → LangGraph），再到独立 MCP 工具服务与一体化前端。
+- **企业 AI 销售助手系列**：结构化线索分析 API（1.0）与多工具、流式、成本统计的对话助手（2.0）。
+- **通用 LLM 能力**：命令行多模型聊天程序，以及若干独立示例脚本。
 
-## 学习目标
+每个子项目都有独立的 `README.md`，包含接口、配置、测试与设计说明。
 
-- 掌握 Python 基础知识
-- 理解 LLM、Token 和 Context Window 等基本概念
-- 学习 Prompt Engineering
-- 学习调用大语言模型 API
-- 探索 AI 自动化工作流
-- 尝试开发自己的 AI 应用
+## 子项目一览
 
-## 技术环境
+| 子项目 | 定位 | 技术栈 | 默认端口 |
+| --- | --- | --- | --- |
+| [`manufacturing-RAG-assistant-1.0/`](manufacturing-RAG-assistant-1.0/README.md) | 基础 RAG：PDF 解析 → 清洗 → 切块 → Embedding → Chroma 检索 → 生成 | FastAPI、Chroma、PyMuPDF | 8000 |
+| [`manufacturing-RAG-assistant-2.0/`](manufacturing-RAG-assistant-2.0/README.md) | 进阶 RAG：Query Rewrite → 向量 + BM25 混合召回 → RRF → Rerank → 生成 | FastAPI、Chroma、rank_bm25、qwen3-rerank | 8000 |
+| [`manufacturing-RAG-assistant-2.0/frontend/`](manufacturing-RAG-assistant-2.0/README.md) | RAG 2.0 配套前端：知识问答、文档管理、系统设置 | React 19、Vite、TypeScript、Tailwind CSS | 5173 |
+| [`manufacturing-maintenance-agent/`](manufacturing-maintenance-agent/README.md) | 维修 Agent 第 1 版：手写 tool-calling Agent Loop | FastAPI、OpenAI 兼容接口 | 8000 |
+| [`manufacturing-maintenance-agent-langchain/`](manufacturing-maintenance-agent-langchain/README.md) | 维修 Agent 第 2 版：`create_agent`、`@tool`、LCEL、结构化输出 | LangChain、SQLite | 8000 |
+| [`manufacturing-maintenance-agent-langgraph/`](manufacturing-maintenance-agent-langgraph/README.md) | 维修 Agent 第 3 版：LangGraph 显式图 + Checkpointer 有状态人工审批 | LangGraph、FastAPI、SQLite | 8012 |
+| [`manufacturing-maintenance-mcp/`](manufacturing-maintenance-mcp/README.md) | 独立 MCP 服务：把四个维修工具暴露为标准 MCP 工具（stdio / HTTP） | FastMCP | 8765（HTTP） |
+| [`manufacturing-maintenance-frontend/`](manufacturing-maintenance-frontend/) | 维修 Agent 配套前端：对话、任务列表、审批页面 | React 18、Vite、Tailwind CSS | 5173 |
+| [`ai-sales-assistant/`](ai-sales-assistant/README.md) | 销售线索分析 API 1.0：沟通记录 → 严格 Schema 的 JSON | FastAPI、Pydantic v2 | 8000 |
+| [`ai-sales-assistant-2.0/`](ai-sales-assistant-2.0/README.md) | 企业 AI 销售助手 2.0：多工具调用、流式输出、会话管理、Token 成本统计 | FastAPI、SQLite、SSE | 8000 |
+| [`poly-llm-chat/`](poly-llm-chat/README.md) | 命令行多模型聊天程序：多模型切换、多用户上下文隔离、用量统计 | openai、python-dotenv | CLI |
 
-- 操作系统：macOS
-- Python：3.11
-- 编辑器：Cursor
-- 版本管理：Git / GitHub
+## 制造业设备维修系列
 
-## 项目结构
+围绕「设备维修知识问答 → 排查建议 → 工单创建与审批」一条业务主线，逐步演进：
 
 ```text
-ai-learning/
-├── .venv/                  # Python 虚拟环境（不上传 GitHub）
-├── app/                    # 多模型聊天应用包
-│   ├── __init__.py
-│   ├── config.py           # 配置：多模型、日志、对话参数
-│   ├── llm_client.py       # LLM 调用封装：异常处理、日志、token 用量统计
-│   ├── session.py          # 会话管理：多轮上下文、切换模型、清空会话
-│   └── main.py             # 程序入口（命令行交互）
-├── tests/                  # 单元测试目录
-│   ├── __init__.py
-│   └── test_session.py     # 单元测试（不发起真实网络请求）
-├── prompt.py               # Prompt 练习：售前沟通记录的结构化提取
-├── prompt_new.py           # Prompt 对比：V1/V2/V3 三版提示词的效果差异
-├── structured_output.py    # 结构化输出：Pydantic + JSON Schema + 结果校验
-├── funtion_calling.py      # Function Calling 练习：工具声明与调用
-├── ai-sales-assistant/     # 子项目：销售线索分析 API 服务（FastAPI，详见其 README）
-├── chat.py                 # 早期单文件调用示例
-├── mutil_chat.py           # 早期多轮对话示例
-├── text_statistics.py      # Python 最简单 NLP
-├── logs/                   # 运行日志（不上传 GitHub）
-├── .env                    # 密钥与模型配置（不上传 GitHub）
-├── .gitignore              # Git 忽略规则
-└── README.md               # 项目说明文档
+基础检索问答
+  manufacturing-RAG-assistant-1.0 ──▶ manufacturing-RAG-assistant-2.0（+ frontend/）
+                                          │ 混合检索 / Rerank / 仅检索接口
+                                          ▼
+Agent 能力演进
+  manufacturing-maintenance-agent（手写循环）
+        ──▶ manufacturing-maintenance-agent-langchain（LangChain 抽象）
+        ──▶ manufacturing-maintenance-agent-langgraph（LangGraph 显式图 + 有状态审批）
+                ├── 工具后端可切换：原生工具 / manufacturing-maintenance-mcp
+                └── 前端：manufacturing-maintenance-frontend
 ```
 
-## 依赖
+核心设计要点：
+
+- **来源可追溯**：检索片段与工具结果均携带文档、页码、分数等溯源信息，提示词约束「只依据证据回答」。
+- **安全硬约束**：危险操作拦截、维修类回答强制 LOTO 与验收提示。
+- **有状态审批**：LangGraph 版通过 `SqliteSaver` + `interrupt()` / `Command(resume=...)` 实现任务暂停、人工审批、恢复执行与审计。
+- **可降级链路**：Query Rewrite 失败回退原问题、Rerank 失败保留 RRF 顺序、BM25 无命中退化为纯向量检索。
+- **端到端可运行**：后端 FastAPI + 前端 React，Vite 代理 `/api` 到后端端口。
+
+## 企业 AI 销售助手系列
+
+- **`ai-sales-assistant/`**：把客户沟通记录转换为严格符合 Pydantic Schema 的销售线索分析 JSON，提供模型白名单、有限重试、错误分类、`request_id` 追踪与结构化日志。
+- **`ai-sales-assistant-2.0/`**：在此基础上扩展为多轮对话助手，支持多工具调用（解决方案目录检索、ROI 测算）、流式输出、SQLite 会话上下文管理与按模型统计的 Token 成本。
+
+## 通用 LLM 能力
+
+- **`poly-llm-chat/`**：命令行多模型聊天程序，支持别名模型切换、多用户会话隔离、上下文自动裁剪、用量统计与调用失败回滚。
+
+## 根目录示例脚本
+
+根目录保留了各阶段的核心能力示例，均使用 OpenAI 兼容接口，配置统一来自根目录 `.env`：
+
+| 主题 | 文件 | 说明 |
+| --- | --- | --- |
+| Prompt 工程 | `prompt.py` | 售前沟通记录的单次结构化提取 |
+| | `prompt_new.py` | 同一输入下 V1 / V2 / V3 三版提示词的输出对比 |
+| 结构化输出 | `structured_output.py` | Pydantic + JSON Schema 强约束 + 截断识别 + 语义证据校验 |
+| Function Calling | `funtion_calling.py` | 工具声明 → `tool_calls` → 本地执行 → 回传结果的完整流程 |
+| | `function_calling_new.py` | tool calling 链路演示（含 `role="tool"` 回传） |
+| | `function_calling_2.py` | 收益计算器：Pydantic 参数校验 + 工具注册表 |
+| | `tool.py`、`tool_registry.py` | 工具定义与注册表 |
+| 多轮与流式 | `chat.py` | 单文件调用示例 |
+| | `mutil_chat.py` | 多轮对话示例 |
+| | `chat_stream.py` | 流式响应包装为 SSE 的 FastAPI 示例 |
+| 会话服务 | `session_service.py`、`session_app.py` | SQLite 会话存储层与会话管理 HTTP 接口 |
+| LangChain / LangGraph | `langchain_test.py` | `create_agent` 调用示例 |
+| | `langchain_RAG.py` | LangChain RAG 核心抽象串联示例 |
+| | `basic_graph.py` | LangGraph 基础状态图 |
+| | `mini_interrupt.py` | LangGraph `interrupt` 人工中断与恢复 |
+| 其它 | `text_statistics.py` | 最简文本统计示例 |
+
+## 技术栈
+
+- **语言与运行时**：Python 3.11、Node.js（前端）
+- **Web 框架**：FastAPI + Uvicorn
+- **模型调用**：OpenAI 兼容接口（DashScope 等，兼容 Qwen 系列模型）、`openai` SDK、`langchain-openai`
+- **编排与工具**：LangChain、LangGraph、MCP（FastMCP）
+- **检索**：Chroma、rank_bm25、jieba、qwen 系列 Embedding / Rerank
+- **数据校验**：Pydantic v2
+- **存储**：SQLite（会话、工单、审批、审计、Checkpointer）
+- **前端**：React、Vite、TypeScript、Tailwind CSS、React Router、axios
+- **测试**：pytest / unittest（离线假实现，不消耗 API 额度）
+- **环境**：macOS、Cursor、Git / GitHub
+
+## 快速开始
+
+### 环境准备
 
 ```bash
+python -m venv .venv
+source .venv/bin/activate
 pip install openai python-dotenv pydantic
 ```
 
-当前使用版本：`openai 3.46.0`、`python-dotenv 1.2.4`、`pydantic 2.14.3`。
-
-## 多模型聊天程序
-
-### 配置
-
-在 `.env` 中配置（`.env` 不入库）：
+在根目录创建 `.env`（不入库）：
 
 ```text
 LLM_API_KEY=...
 LLM_BASE_URL=...
 
 # 多模型：别名:模型ID，逗号分隔
-LLM_MODELS=flash:qwen3.8-flash,strong:qwen-max
+LLM_MODELS=flash:qwen3.8-flash,strong:qwen3.8-max
 LLM_DEFAULT_MODEL=flash
-
-LLM_TEMPERATURE=0.3
-LLM_MAX_ROUNDS=10        # 每个会话最多保留的对话轮数
-LOG_FILE=logs/chat.log
-LOG_LEVEL=INFO
 ```
 
-### 运行
-
-在项目根目录执行（`app` 是包，用 `-m` 方式运行）：
-
-```bash
-python -m app.main
-```
-
-交互命令：
-
-| 命令 | 作用 |
-| --- | --- |
-| `/models` | 查看已配置的模型 |
-| `/model <别名>` | 切换当前会话使用的模型 |
-| `/user <名字>` | 切换用户（各自独立的多轮上下文） |
-| `/clear` | 清空当前会话历史 |
-| `/history` | 查看当前会话轮数 |
-| `/usage` | 查看各模型 token 用量 |
-| `/exit` | 退出 |
-
-### 测试
-
-```bash
-python -m unittest discover -s tests -t . -v
-# 或者
-python -m unittest tests.test_session -v
-```
-
-## Prompt 练习
-
-### `prompt.py`：单次调用与结构化提取
-
-单文件脚本，自行读取 `.env`，把一份售前沟通记录交给模型，要求输出行业、背景、痛点、潜在场景、部署要求、待确认问题、销售建议七个字段。
-
-```bash
-python prompt.py
-```
-
-要点：
-
-- 提示词里明确「只能提取事实」「不确定填 null」，实测模型不会编造未提及的预算
-- 要求纯文本输出、禁用 Markdown，避免终端里出现 `**` 和行尾空格
-- 模型 ID 直接取 `LLM_MODEL`，换模型只需改 `.env` 或临时覆盖：
-  `LLM_MODEL=qwen-max python prompt.py`
-
-### `prompt_new.py`：三版提示词对比
-
-同一个输入，分别用三版提示词调用，观察约束和 Few-shot 带来的差异：
-
-| 版本 | 内容 | 实测结果 |
-| --- | --- | --- |
-| V1 | 只有角色和任务 | 输出自由发挥的 Markdown 长报告（约 700 行），出现推测性结论 |
-| V2 | 加约束和输出字段 | 稳定输出 JSON（约 28 行），字段齐全，可解析 |
-| V3 | V2 + 2 组 Few-shot | 字段风格收敛，条目更短更平，贴近示例的粒度 |
-
-```bash
-python prompt_new.py
-```
-
-Few-shot 示例用真实的 `user` / `assistant` 消息表达（而不是写进 system 提示），效果更稳定。
-
-## 结构化输出
-
-`structured_output.py` 的目标：让模型输出**直接变成可编程的 Python 对象**，而不是「一段看起来像 JSON 的文本」。
-
-完整链路：
-
-```
-Pydantic 模型 → schema 拼进提示词 → json_object 强约束 → json.loads + model_validate → Python 对象
-```
+### 运行示例脚本
 
 ```bash
 python structured_output.py
-```
-
-关键点：
-
-- `response_format={"type": "json_object"}` 只保证「是合法 JSON」，**不保证符合你的字段结构**，所以必须把 `model_json_schema()` 拼进提示词
-- `extra="forbid"` 让模型多塞的字段直接报错，而不是被静默丢弃
-- `finish_reason == "length"` 说明输出被 `max_tokens` 截断，此时 JSON 必然残缺，要单独识别
-- `EvidenceItem.evidence` 把「不许编造」从软约束变成可校验的结构要求，下游可据此过滤无依据的条目
-- schema 本身约 2237 字符（≈1100 tokens），每次请求都会带上，属于固定成本
-
-## Function Calling 练习
-
-`funtion_calling.py` 演示工具调用的完整流程：声明 `tools` → 模型返回 `tool_calls` → 本地执行函数 → 把结果回传给模型生成最终回答。
-
-```bash
 python funtion_calling.py
+cd poly-llm-chat && python -m app.main
 ```
 
-## 学习笔记
+### 运行子项目
 
-### Prompt 设计
-
-- 「角色 + 任务」只够得到一份看起来专业的文本，不可解析、不可对比
-- 输出字段和格式约束才是决定可用性的关键
-- Few-shot 真正教的是**粒度和措辞**，格式本身用 schema 约束更可靠
-- 约束和 schema 必须对齐，否则模型只能把标签硬塞进字符串
-
-### 结构化输出
-
-- `json_object` 管语法，Pydantic 管结构，两者缺一不可
-- Pydantic 在 LLM 场景承担四个角色：输出契约、运行时校验、schema 生成、序列化
-- 它只校验结构，不校验语义（例如不会验证 evidence 是否真出现在原文里）
-- 失败要能定位到层：截断 → 调大 max_tokens；字段不符 → 改 schema 或提示词；内容不可靠 → 加语义校验
-
-## 子项目：AI Sales Assistant
-
-`ai-sales-assistant/` 把结构化分析封装成可被其他系统调用的 HTTP API（FastAPI），
-支持请求参数切换模型、耗时与 token 观测、有限次数重试，以及空输出/非法 JSON/校验失败的分类处理。
+每个子项目独立维护依赖，按各自 README 启动。以 RAG 2.0 + 前端为例：
 
 ```bash
-cd ai-sales-assistant
+# 后端
+cd manufacturing-RAG-assistant-2.0
 pip install -r requirements.txt
-cp .env.example .env      # 填入 LLM_API_KEY 与 LLM_BASE_URL
-uvicorn app.main:app --reload
-# 打开 http://127.0.0.1:8000/docs
+cp .env.example .env          # 填入 DASHSCOPE_API_KEY 与 LLM_API_KEY
+uvicorn app.main:app --reload --port 8000
+
+# 前端
+cd frontend
+npm install
+npm run dev                   # http://localhost:5173
 ```
 
-详细接口、错误码与评测结果见 `ai-sales-assistant/README.md` 和 `ai-sales-assistant/reports/week2_eval.md`。
+以 LangGraph 维修 Agent + 前端为例：
+
+```bash
+# 后端
+cd manufacturing-maintenance-agent-langgraph
+pip install -r requirements.txt
+cp .env.example .env          # 填入 LLM_API_KEY 等
+uvicorn app.main:app --host 127.0.0.1 --port 8012
+
+# 前端
+cd ../manufacturing-maintenance-frontend
+npm install
+npm run dev                   # /api 代理到 127.0.0.1:8012
+```
+
+### 测试
+
+各子项目均支持离线测试（不发起真实网络请求）：
+
+```bash
+cd manufacturing-RAG-assistant-2.0 && pytest -q
+cd manufacturing-maintenance-agent-langgraph && PYTHONPATH=. python -m pytest tests/ -q
+cd ai-sales-assistant && python -m pytest -q
+```
+
+## 目录结构
+
+```text
+ai-project/
+├── ai-sales-assistant/                     # 销售线索分析 API（1.0）
+├── ai-sales-assistant-2.0/                 # 企业 AI 销售助手（多工具 / 流式 / 成本统计）
+├── manufacturing-RAG-assistant-1.0/        # 基础 RAG
+├── manufacturing-RAG-assistant-2.0/        # 进阶 RAG（含 frontend/）
+├── manufacturing-maintenance-agent/        # 维修 Agent（手写循环）
+├── manufacturing-maintenance-agent-langchain/  # 维修 Agent（LangChain）
+├── manufacturing-maintenance-agent-langgraph/  # 维修 Agent（LangGraph + 有状态审批）
+├── manufacturing-maintenance-mcp/          # 独立 MCP 工具服务
+├── manufacturing-maintenance-frontend/     # 维修 Agent 前端
+├── poly-llm-chat/                          # 命令行多模型聊天程序
+├── basic_graph.py                          # LangGraph 基础示例
+├── chat.py / mutil_chat.py / chat_stream.py # 调用、多轮与流式示例
+├── prompt.py / prompt_new.py               # Prompt 工程示例
+├── structured_output.py                    # 结构化输出示例
+├── funtion_calling.py / function_calling_new.py / function_calling_2.py  # 工具调用示例
+├── tool.py / tool_registry.py              # 工具定义与注册表
+├── session_service.py / session_app.py     # 会话存储与 HTTP 接口
+├── langchain_test.py / langchain_RAG.py    # LangChain 示例
+├── mini_interrupt.py                       # LangGraph interrupt 示例
+├── text_statistics.py / solution_catalog.json
+├── logs/                                   # 运行日志（不入库）
+├── .env                                    # 密钥与模型配置（不入库）
+├── .gitignore
+└── README.md
+```
 
 ## 后续计划
 
-持续更新代码练习和 AI 应用项目。
+- 持续完善现有子项目的评测集与自动化测试。
+- 围绕制造业场景扩展更多工具与业务流程，并完善前端交互体验。
+- 补充项目部署与可观测性能力（容器化、监控、成本治理）。

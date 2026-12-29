@@ -10,6 +10,35 @@
 
 ---
 
+## 在总体项目（AI-Project）中的位置
+
+本仓库 `ai-project` 是一个 AI 应用开发学习项目集合，本目录是「制造业设备维修」系列的 **LangGraph 进阶版**。当前总体结构与各子项目关系如下：
+
+```text
+ai-project/
+├── manufacturing-RAG-assistant-1.0/            # 基础 RAG：解析 → 切块 → 向量检索 → 生成
+├── manufacturing-RAG-assistant-2.0/            # 进阶 RAG：Query Rewrite + 向量/BM25 混合 + RRF + Rerank（含 frontend/）
+├── manufacturing-maintenance-agent/            # 维修 Agent 第 1 版：手写 tool-calling Agent Loop
+├── manufacturing-maintenance-agent-langchain/  # 维修 Agent 第 2 版：LangChain create_agent / LCEL
+├── manufacturing-maintenance-agent-langgraph/  # 维修 Agent 第 3 版（本项目）：LangGraph 图 + 有状态审批
+├── manufacturing-maintenance-mcp/              # 独立 MCP 服务：把四个工具暴露为标准 MCP 工具（可作本项目工具后端）
+├── manufacturing-maintenance-frontend/         # 前端（React + Vite）：对接本项目后端，代理 /api → 127.0.0.1:8012
+├── ai-sales-assistant/                         # 销售线索分析 API（1.0）
+├── ai-sales-assistant-2.0/                     # 企业 AI 销售助手（多工具 / 流式 / 成本统计）
+└── poly-llm-chat/                              # 命令行多模型聊天程序
+```
+
+与本项目直接协作的组件：
+
+- **后端（本项目）**：默认端口 `8012`，提供 Agent / 任务 / 审批 / 工具 / 审计接口。
+- **前端**：`manufacturing-maintenance-frontend`，提供对话、任务列表、审批三个页面，Vite 开发服务器把 `/api` 代理到 `http://127.0.0.1:8012`（也可用 `VITE_API_BASE` 直连）。
+- **工具后端（可选）**：默认用本项目原生工具；`TOOL_BACKEND=mcp` 时切换到 `manufacturing-maintenance-mcp`（工具名/参数/返回结构一致，可无缝切换）。
+- **RAG 后端（可选）**：`RAG_MODE=http` 时依赖 `manufacturing-RAG-assistant-2.0` 的 `/rag/retrieve` 接口。
+
+> 演进脉络：`manufacturing-maintenance-agent`（手写循环）→ `manufacturing-maintenance-agent-langchain`（LangChain 抽象）→ **本项目**（LangGraph 显式图 + Checkpointer 有状态审批）。
+
+---
+
 ## 核心设计（两条原则）
 
 1. **意图由 LLM 在运行期决定，进门不预判**：单一 Agent 节点根据 System Prompt 一次性决定"咨询直接给建议"或"调用建单信号工具 → 转人工审批"，不再有进门前的确定性意图分类。
@@ -163,7 +192,7 @@ manufacturing-maintenance-agent-langgraph/
 │   ├── graph/
 │   │   ├── state.py            # 状态定义 MaintenanceState
 │   │   ├── nodes.py            # 节点实现
-│   │   ├── routers.py          # 条件路由（3 个）
+│   │   ├── routers.py          # 条件路由（4 个）
 │   │   ├── builder.py          # 构建/编译图
 │   │   └── maintenance_graph.py# 编排入口：run_entry / resume_approval_task / get_task_state
 │   ├── tools/                  # 检索工具 + 建单意图信号工具 / MCP 工具与客户端 / 后端注册表
@@ -172,18 +201,21 @@ manufacturing-maintenance-agent-langgraph/
 │   │   ├── rag_client.py       # RAG 检索适配层
 │   │   ├── session_service.py  # 任务生命周期（tasks 表）
 │   │   └── memory_service.py   # 会话记忆 transcript（session_memory 表）
+│   ├── schemas/                # 接口请求/响应模型（maintenance / tools）
 │   ├── persistence/
 │   │   ├── checkpointer.py     # SqliteSaver（执行现场）
 │   │   └── database.py         # 业务库连接与建表
-│   ├── approval/               # 审批 schemas / service
-│   ├── tickets/                # 工单 schemas / service
+│   ├── approval/               # 审批 schemas / repository / service
+│   ├── tickets/                # 工单 schemas / repository / service
 │   ├── security/               # permissions.py（角色权限） / audit.py（审计）
 │   ├── api/                    # agent / tasks / approval / tools 接口
 │   └── safety/rules.py         # 安全规则（确定性）
-├── docs/                       # 架构、路由、状态、重构等设计文档
-├── data/                       # 设备台账、模拟知识库
+├── docs/                       # 架构、路由、状态、HITL 副作用、重构等设计文档
+├── data/                       # 设备台账、模拟知识库、SQLite 库（业务库 + Checkpointer）
 ├── tests/                      # test_state / test_nodes / test_routers / test_graph
-└── evaluation/                 # 用例与评测报告
+├── evaluation/                 # 用例与评测报告
+├── .env.example                # 环境变量示例
+└── requirements.txt
 ```
 
 ## 运行

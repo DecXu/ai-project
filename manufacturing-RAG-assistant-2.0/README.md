@@ -284,3 +284,121 @@ pytest -q
 - BM25 语料在进程内存中构建；文档量极大时需评估内存与重建成本。
 - Chroma 为本地持久化，单机部署；多实例需改用 Chroma Server 或外部向量库。
 - 切换 Embedding 模型后必须 `reset` 全量重建向量。
+
+---
+
+# 前端项目介绍 (frontend/)
+
+前端采用 **React 19 + Vite + TypeScript**，配套 **Tailwind CSS** 与 **React Router**，与后端 FastAPI 服务对接，提供知识问答、文档管理和系统设置三个页面。
+
+## 技术栈
+
+| 层 | 选型 |
+| --- | --- |
+| 框架 | React 19 + TypeScript |
+| 构建工具 | Vite 8 |
+| 路由 | React Router 7 (BrowserRouter) |
+| 样式 | Tailwind CSS 3 + clsx / tailwind-merge |
+| 图标 | lucide-react |
+| HTTP 客户端 | axios |
+| 状态管理 | React Hooks（useChat / useDocuments） |
+| 代码风格 | Prettier 风格（oxlint） |
+
+## 目录结构
+
+```
+frontend/
+├── index.html                      # HTML 入口
+├── vite.config.ts                  # Vite 配置（代理 /api → 后端）
+├── tailwind.config.js              # Tailwind 主题与插件
+├── postcss.config.js               # PostCSS 插件
+├── tsconfig.json                   # TypeScript 配置（含路径别名 @/ → src/）
+├── .env.example                    # 前端环境变量示例
+├── src/
+│   ├── main.tsx                    # React 入口（StrictMode）
+│   ├── App.tsx                     # 路由总配置
+│   ├── index.css                   # 全局样式（Tailwind 基础层 + 组件层）
+│   ├── api/client.ts               # axios 封装 + 各接口函数
+│   ├── lib/utils.ts                # 工具函数（cn、formatLatency、splitCitations 等）
+│   ├── types/index.ts              # TypeScript 类型定义（与后端 schemas 对齐）
+│   ├── hooks/
+│   │   ├── useChat.ts              # 对话状态与发送逻辑
+│   │   └── useDocuments.ts         # 上传与索引状态
+│   ├── components/
+│   │   ├── ui/                     # 基础 UI（Button、Card、Badge、Input…）
+│   │   ├── chat/                   # 对话相关（MessageList、MessageBubble、SourceCard、ChatInput）
+│   │   └── layout/Layout.tsx       # 左侧导航 + Outlet 布局
+│   └── pages/
+│       ├── ChatPage.tsx            # 知识问答页面（主入口）
+│       ├── DocumentsPage.tsx       # 文档上传与索引页面
+│       └── SettingsPage.tsx        # 系统设置与健康检查页面
+└── public/
+    └── favicon.svg / icons.svg
+```
+
+## 快速开始
+
+```bash
+cd manufacturing-RAG-assistant-2.0/frontend
+
+# 安装依赖
+npm install
+
+# 复制环境变量示例并按需修改
+cp .env.example .env
+# 默认 VITE_API_BASE_URL=/api，Vite 开发时会代理到 http://127.0.0.1:8000
+
+# 启动开发服务器（http://localhost:5173）
+npm run dev
+
+# 生产构建
+npm run build
+
+# 预览构建产物
+npm run preview
+```
+
+在启动前端前，请先确认后端已启动：
+
+```bash
+uvicorn app.main:app --reload --port 8000
+```
+
+## 路由说明
+
+| 路径 | 页面 | 功能 |
+| --- | --- | --- |
+| `/` 或 `/chat` | ChatPage | 知识问答，支持建议问题、模型选择、改写/重排开关、来源引用高亮 |
+| `/documents` | DocumentsPage | 上传 PDF、全量/指定文档索引、查看索引结果与错误 |
+| `/settings` | SettingsPage | 后端健康检查、前端连接配置、检索链路说明 |
+
+## 接口对齐
+
+前端 `src/api/client.ts` 与后端 `app/schemas.py` 四个业务接口一一对应：
+
+| 前端函数 | 后端接口 | 说明 |
+| --- | --- | --- |
+| `health()` | `GET /health` | 服务健康检查 |
+| `uploadDocuments()` | `POST /documents/upload` | 上传 PDF 文档 |
+| `indexDocuments()` | `POST /documents/index` | 解析切块并入库向量库 |
+| `ragQuery()` | `POST /rag/query` | 问答（生成答案 + 来源） |
+| `ragRetrieve()` | `POST /rag/retrieve` | 仅检索（不生成答案） |
+
+前端类型定义（`src/types/index.ts`）直接对应后端 Pydantic Schema，确保字段类型一致。
+
+## 路径别名
+
+项目配置了路径别名 `@/` 指向 `src/`，例如：
+
+```ts
+import { cn } from '@/lib/utils'
+import { Button } from '@/components/ui/button'
+```
+
+## 注意事项
+
+- Vite 开发服务器会将 `/api` 请求代理到 `http://127.0.0.1:8000`，避免跨域问题。生产部署时需由反向代理（Nginx）完成相同的转发，或直接将 `VITE_API_BASE_URL` 指向后端地址。
+- 文档上传仅支持 `.pdf` 文件，单个文件不超过 50MB（与后端 `MAX_UPLOAD_MB` 保持一致）。
+- 消息中的 `[1][2]` 来源引用可点击，对应右侧来源列表中的编号，用于快速定位证据片段。
+- 前端与后端的连接失败时，设置页会给出提示，建议先检查 `uvicorn` 服务是否已在 `8000` 端口启动。
+
